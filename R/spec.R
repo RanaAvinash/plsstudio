@@ -1,0 +1,111 @@
+#' Model specification
+#'
+#' A model is a plain list that serialises to JSON, so the Shiny editor,
+#' project files and every engine share one format.
+#'
+#' Constructs carry a measurement mode, matching the PLS-SEM terminology:
+#' "A" (reflective / correlation weights) or "B" (formative / regression
+#' weights). `type` records whether a construct is a composite or a common
+#' factor; consistent PLS (PLSc) corrects common factors.
+
+pl_construct <- function(name, indicators, mode = c("A", "B"),
+                         type = c("composite", "factor")) {
+  mode <- match.arg(mode)
+  type <- match.arg(type)
+  stopifnot(is.character(name), length(name) == 1, nzchar(name),
+            is.character(indicators), length(indicators) >= 1)
+  list(name = name, indicators = unname(indicators), mode = mode, type = type)
+}
+
+pl_path <- function(from, to) {
+  stopifnot(is.character(from), is.character(to))
+  grid <- expand.grid(from = from, to = to, stringsAsFactors = FALSE)
+  lapply(seq_len(nrow(grid)), function(i) list(from = grid$from[i], to = grid$to[i]))
+}
+
+pl_spec <- function(constructs, paths, name = "model") {
+  if (!is.null(constructs$name)) constructs <- list(constructs)
+  # pl_path() returns a list of paths; allow a list of such lists
+  flat <- list()
+  for (p in paths) {
+    if (!is.null(p$from)) flat[[length(flat) + 1]] <- p
+    else flat <- c(flat, p)
+  }
+  spec <- structure(list(name = name, version = 1L,
+                         constructs = unname(constructs), paths = flat),
+                    class = "pl_spec")
+  pl_validate_spec(spec)
+  spec
+}
+
+pl_validate_spec <- function(spec, data = NULL) {
+  nm <- vapply(spec$constructs, `[[`, "", "name")
+  if (anyDuplicated(nm)) stop("Duplicate construct names: ", paste(unique(nm[duplicated(nm)]), collapse = ", "))
+  ind <- unlist(lapply(spec$constructs, `[[`, "indicators"))
+  if (anyDuplicated(ind)) stop("Indicators used by more than one construct: ",
+                               paste(unique(ind[duplicated(ind)]), collapse = ", "),
+                               " (use higher-order constructs instead)")
+  if (length(spec$paths) == 0) stop("The model has no paths.")
+  for (p in spec$paths) {
+    bad <- setdiff(c(p$from, p$to), nm)
+    if (length(bad)) stop("Path refers to unknown construct: ", paste(bad, collapse = ", "))
+    if (identical(p$from, p$to)) stop("Self-loop on ", p$from)
+  }
+  # PLS-SEM needs a recursive (acyclic) structural model
+  ord <- pl_topo_order(spec)
+  if (is.null(ord)) stop("The structural model has a cycle; PLS-SEM needs a recursive model.")
+  linked <- unique(unlist(lapply(spec$paths, function(p) c(p$from, p$to))))
+  if (length(setdiff(nm, linked))) stop("Constructs without any path: ", paste(setdiff(nm, linked), collapse = ", "))
+  if (!is.null(data)) {
+    miss <- setdiff(ind, names(data))
+    if (length(miss)) stop("Indicators not found in the data: ", paste(miss, collapse = ", "))
+    num <- vapply(data[ind], is.numeric, TRUE)
+    if (!all(num)) stop("Indicators must be numeric: ", paste(ind[!num], collapse = ", "))
+  }
+  invisible(TRUE)
+}
+
+# Construct names in causal order, or NULL if the model has a cycle
+pl_topo_order <- function(spec) {
+  nm <- vapply(spec$constructs, `[[`, "", "name")
+  from <- vapply(spec$paths, `[[`, "", "from")
+  to <- vapply(spec$paths, `[[`, "", "to")
+  out <- character()
+  left <- nm
+  while (length(left)) {
+    ready <- left[!left %in% to[from %in% left]]
+    if (!length(ready)) return(NULL)
+    out <- c(out, ready)
+    left <- setdiff(left, ready)
+  }
+  out
+}
+
+pl_spec_to_json <- function(spec, pretty = TRUE) {
+  jsonlite::toJSON(unclass(spec), auto_unbox = TRUE, pretty = pretty)
+}
+
+pl_spec_from_json <- function(json) {
+  x <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  x$constructs <- lapply(x$constructs, function(k) {
+    k$indicators <- unlist(k$indicators); k })
+  spec <- structure(x, class = "pl_spec")
+  pl_validate_spec(spec)
+  spec
+}
+
+print.pl_spec <- function(x, ...) {
+  cat("<pl_spec>", x$name, "\n")
+  for (k in x$constructs)
+    cat(sprintf("  %-10s mode %s %-9s <- %s\n", k$name, k$mode, k$type,
+                paste(k$indicators, collapse = ", ")))
+  for (p in x$paths) cat(sprintf("  %s -> %s\n", p$from, p$to))
+  invisible(x)
+}
+
+# Helpers used by engines --------------------------------------------------
+spec_names <- function(spec) vapply(spec$constructs, `[[`, "", "name")
+spec_edges <- function(spec) {
+  data.frame(from = vapply(spec$paths, `[[`, "", "from"),
+             to = vapply(spec$paths, `[[`, "", "to"), stringsAsFactors = FALSE)
+}
