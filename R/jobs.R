@@ -1,0 +1,114 @@
+#' Run a calculation: estimation plus optional bootstrapping
+#'
+#' The single entry point used by the app, both in the foreground and in a
+#' background process. `progress` receives a fraction between 0 and 1.
+#'
+#' @param job a list with `spec`, `data`, `settings`, `engine`, and
+#'   optionally `boot` (a list of `pl_bootstrap()` arguments: nboot, ci,
+#'   alpha, seed, cores) and `boot_spec` (the spec to bootstrap, if it
+#'   differs from `spec`, e.g. for PLSc).
+pl_run_job <- function(job, progress = NULL) {
+  prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
+  prog(0, "Estimating the model")
+  res <- pl_estimate(job$spec, job$data, job$settings, job$engine)
+  boot <- NULL
+  if (!is.null(job$boot)) {
+    b <- job$boot
+    prog(0.05, sprintf("Bootstrapping %d subsamples", b$nboot))
+    boot <- pl_bootstrap(if (is.null(job$boot_spec)) job$spec else job$boot_spec, job$data, job$settings,
+                         nboot = b$nboot, ci = b$ci, alpha = b$alpha, seed = b$seed,
+                         cores = b$cores, engine = "native",
+                         progress = function(f) prog(0.05 + 0.95 * f))
+  }
+  prog(1, "Done")
+  list(result = res, boot = boot)
+}
+
+#' Start a calculation in a background R process
+#'
+#' Returns a job handle. Poll it with `pl_job_poll()`, cancel it with
+#' `pl_job_cancel()`. The app stays responsive while the job runs, and
+#' several jobs can run at once.
+pl_job_start <- function(job, label = NULL) {
+  pfile <- tempfile("pathlab_progress_", fileext = ".txt")
+  writeLines(c("0", "Starting"), pfile)
+  proc <- callr::r_bg(function(job, pfile) {
+    suppressMessages(loadNamespace("pathlab"))
+    pathlab::pl_run_job(job, progress = function(f, msg) {
+      old <- tryCatch(readLines(pfile, warn = FALSE), error = function(e) c("0", ""))
+      writeLines(c(format(f), if (is.null(msg)) old[2] else msg), paste0(pfile, ".tmp"))
+      file.rename(paste0(pfile, ".tmp"), pfile)
+    })
+  }, args = list(job = job, pfile = pfile), supervise = TRUE, package = FALSE)
+  structure(list(id = basename(tempfile("job")), label = if (is.null(label)) job$spec$name else label,
+                 started = Sys.time(), finished = NULL, process = proc, progress_file = pfile,
+                 status = "running", progress = 0, message = "Starting", value = NULL, error = NULL,
+                 summary = job_summary(job)),
+            class = "pl_job")
+}
+
+#' Update a job handle: progress, status, and the result once it is done
+pl_job_poll <- function(h) {
+  if (h$status != "running") return(h)
+  if (h$process$is_alive()) {
+    p <- tryCatch(readLines(h$progress_file, warn = FALSE), error = function(e) NULL)
+    if (length(p) >= 1 && !is.na(suppressWarnings(as.numeric(p[1])))) h$progress <- as.numeric(p[1])
+    if (length(p) >= 2) h$message <- p[2]
+    return(h)
+  }
+  h$finished <- Sys.time()
+  out <- tryCatch(h$process$get_result(), error = function(e) e)
+  if (inherits(out, "error")) {
+    h$status <- "failed"
+    h$error <- job_error_message(out)
+  } else {
+    h$status <- "done"; h$progress <- 1; h$message <- "Done"; h$value <- out
+  }
+  unlink(h$progress_file)
+  h
+}
+
+#' Cancel a running job (stops its bootstrap workers too)
+pl_job_cancel <- function(h) {
+  if (h$status != "running") return(h)
+  try(h$process$kill_tree(), silent = TRUE)
+  h$status <- "cancelled"; h$finished <- Sys.time(); h$message <- "Cancelled"
+  unlink(h$progress_file)
+  h
+}
+
+#' Block until a job finishes (for scripts and tests)
+pl_job_wait <- function(h, timeout = Inf, interval = 0.2) {
+  t0 <- Sys.time()
+  while (h$status == "running") {
+    h$process$wait(timeout = interval * 1000)
+    h <- pl_job_poll(h)
+    if (as.numeric(difftime(Sys.time(), t0, units = "secs")) > timeout) break
+  }
+  h
+}
+
+print.pl_job <- function(x, ...) {
+  cat(sprintf("<pl_job %s> %s: %s (%.0f%%) %s\n", x$id, x$label, x$status, 100 * x$progress, x$summary))
+  if (!is.null(x$error)) cat("  Error:", x$error, "\n")
+  invisible(x)
+}
+
+job_summary <- function(job) {
+  s <- job$settings
+  paste0(job$engine, ", ", s$weighting_scheme, " scheme",
+         if (isTRUE(s$consistent)) ", PLSc" else "",
+         if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "")
+}
+
+job_error_message <- function(e) {
+  p <- e$parent
+  while (!is.null(p) && !is.null(p$parent)) p <- p$parent
+  conditionMessage(if (is.null(p)) e else p)
+}
+
+job_elapsed <- function(h) {
+  end <- if (is.null(h$finished)) Sys.time() else h$finished
+  secs <- as.numeric(difftime(end, h$started, units = "secs"))
+  if (secs < 60) sprintf("%.0f s", secs) else sprintf("%d min %02d s", secs %/% 60, round(secs %% 60))
+}
