@@ -3,7 +3,8 @@
 #' Turns a result (and optional bootstrap) into the named list of tables
 #' that the results view, the Excel export and the HTML export all show.
 
-pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, digits = 3) {
+pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
+                             digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -120,6 +121,30 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
       item = c("MGA grouping variable", "MGA groups", "MGA bootstrap subsamples per group", "MGA permutations"),
       value = c(mga$group, paste(sprintf("%s (n = %d)", mga$sizes$group, mga$sizes$n), collapse = ", "),
                 mga$nboot, mga$nperm)))
+  }
+  if (!is.null(fimix)) {
+    tables[["FIMIX: fit indices"]] <- r(fimix$fit)
+    sz <- do.call(rbind, lapply(fimix$solutions, function(s) data.frame(K = s$K, segment = seq_len(s$K),
+      proportion = s$proportions, `cases (largest posterior)` = s$sizes, check.names = FALSE)))
+    if (!is.null(sz)) {
+      tables[["FIMIX: segment sizes"]] <- r(sz)
+      tables[["FIMIX: path coefficients"]] <- r(do.call(rbind, lapply(fimix$solutions, function(s) cbind(K = s$K, s$paths))))
+      tables[["FIMIX: R-square"]] <- r(do.call(rbind, lapply(fimix$solutions, function(s) cbind(K = s$K, s$r2))))
+    }
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = c("FIMIX segments tried", "FIMIX starts per K"),
+      value = c(paste(fimix$K, collapse = ", "), fimix$nstart)))
+  }
+  if (!is.null(pos)) {
+    tables[["POS: segments"]] <- r(data.frame(segment = seq_len(pos$K), cases = pos$sizes, share = pos$sizes / pos$n,
+      `sum of R2` = vapply(pos$segments, function(s) sum(s$r2$r2), 0), check.names = FALSE))
+    tables[["POS: path coefficients"]] <- r(do.call(rbind, lapply(seq_len(pos$K), function(k)
+      cbind(segment = k, pos$segments[[k]]$paths[c("from", "to", "coef")]))))
+    tables[["POS: R-square"]] <- r(do.call(rbind, lapply(seq_len(pos$K), function(k)
+      cbind(segment = k, pos$segments[[k]]$r2))))
+    tables[["POS: segment membership"]] <- data.frame(case = seq_along(pos$assignment), segment = pos$assignment)
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("POS segments", "POS objective (sum of R2 over segments)", "POS starts"),
+      value = c(pos$K, sprintf("%.3f", pos$objective), pos$nstart)))
   }
   if (!is.null(ipma)) {
     tables[["IPMA: constructs"]] <- r(data.frame(construct = ipma$constructs$construct,
