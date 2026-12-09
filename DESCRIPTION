@@ -25,6 +25,7 @@ Suggests:
     seminrExtras,
     cSEM (>= 0.7.1),
     lavaan,
+    NCA,
     openxlsx,
     readxl,
     haven,

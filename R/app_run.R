@@ -51,7 +51,26 @@ mod_run_ui <- function(id) {
       shiny::numericInput(ns("p_reps"), "Number of repetitions", 10, min = 1, step = 1),
       shiny::selectInput(ns("p_approach"), "Prediction approach", c("Earliest antecedents (EA)" = "EA", "Direct antecedents (DA)" = "DA")),
       shiny::selectInput(ns("p_alt"), "CVPAT test", c("Two-sided" = "two.sided", "One-sided (PLS-SEM better)" = "greater")),
-      shiny::helpText("Uses the random seed from Bootstrapping. Not available for models with interaction terms, higher-order constructs or PLSc."))),
+      shiny::helpText("Uses the random seed from Bootstrapping. Not available for models with interaction terms, higher-order constructs or PLSc.")),
+    bslib::card(bslib::card_header("Necessary condition analysis (NCA)"),
+      shiny::checkboxInput(ns("nca"), "Run NCA", FALSE),
+      shiny::selectInput(ns("nca_target"), "Outcome (target construct)", choices = NULL),
+      shiny::selectInput(ns("nca_scores"), "Construct scores", c("Rescaled 0-100 (IPMA)" = "rescaled",
+        "Unstandardized" = "unstandardized", "Standardized" = "standardized")),
+      shiny::checkboxGroupInput(ns("nca_ceilings"), "Ceiling lines", c("CE-FDH" = "ce_fdh", "CR-FDH" = "cr_fdh"),
+                                selected = c("ce_fdh", "cr_fdh"), inline = TRUE),
+      shiny::selectInput(ns("nca_scope"), "Scope", c("Empirical" = "empirical", "Theoretical (0-100)" = "theoretical")),
+      shiny::div(class = "d-flex gap-2",
+        shiny::numericInput(ns("nca_nperm"), "Permutations", 1000, min = 0, step = 1000),
+        shiny::numericInput(ns("nca_steps"), "Bottleneck steps", 10, min = 2, max = 100)),
+      shiny::selectInput(ns("nca_bottleneck"), "Bottleneck values", c("Percentage of range" = "percentage.range",
+        "Actual values" = "actual", "Percentiles" = "percentile")),
+      shiny::helpText("Conditions are the target's predecessors. Rescaled scores use the indicator ranges set under IPMA; the seed and significance level come from Bootstrapping.")),
+    bslib::card(bslib::card_header("Power and sample size"),
+      shiny::checkboxInput(ns("power"), "Run power analysis", FALSE),
+      shiny::sliderInput(ns("power_target"), "Target power", min = 0.5, max = 0.99, value = 0.8, step = 0.01),
+      shiny::numericInput(ns("power_pmin"), "Smallest relevant path (inverse square root method; blank = smallest path >= 0.1)", NA, min = 0.01, max = 1, step = 0.01),
+      shiny::helpText("F tests of each structural equation and the inverse square root method (Kock and Hadaya, 2018), at the significance level from Bootstrapping."))),
     shiny::div(bslib::card(bslib::card_header("Run"),
       shiny::uiOutput(ns("ready")),
       shiny::actionButton(ns("run"), "Calculate", class = "btn-primary btn-lg w-100"),
@@ -102,6 +121,9 @@ mod_run_server <- function(id, state, go_results) {
       sel <- shiny::isolate(input$ipma_target)
       shiny::updateSelectInput(session, "ipma_target", choices = endo,
                                selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
+      sel <- shiny::isolate(input$nca_target)
+      shiny::updateSelectInput(session, "nca_target", choices = endo,
+                               selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
     })
     # Grouping variables: columns with 2 to 20 distinct values
     shiny::observe({
@@ -138,7 +160,8 @@ mod_run_server <- function(id, state, go_results) {
       state$fimix_error <- h$value$fimix_error
       state$pos <- h$value$pos
       state$pos_error <- h$value$pos_error
-      for (k in c("cta", "cta_error", "copula", "copula_error")) state[[k]] <- h$value[[k]]
+      for (k in c("cta", "cta_error", "copula", "copula_error", "nca", "nca_error", "power", "power_error"))
+        state[[k]] <- h$value[[k]]
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
     }
@@ -168,7 +191,16 @@ mod_run_server <- function(id, state, go_results) {
       bargs <- list(nboot = input$nboot, alpha = as.numeric(input$alpha), seed = input$seed)
       list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
            predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos,
-           cta = if (isTRUE(input$cta)) bargs, copula = if (isTRUE(input$copula)) bargs)
+           cta = if (isTRUE(input$cta)) bargs, copula = if (isTRUE(input$copula)) bargs,
+           nca = if (isTRUE(input$nca)) {
+             fixed <- identical(input$ipma_range, "fixed")
+             list(target = input$nca_target, scores = input$nca_scores, ceilings = input$nca_ceilings,
+                  scope = input$nca_scope, nperm = input$nca_nperm, steps = input$nca_steps,
+                  bottleneck = input$nca_bottleneck, alpha = as.numeric(input$alpha), seed = input$seed,
+                  scale_min = if (fixed) input$ipma_min, scale_max = if (fixed) input$ipma_max)
+           },
+           power = if (isTRUE(input$power)) list(alpha = as.numeric(input$alpha), power = input$power_target,
+                                                  pmin = if (isTRUE(is.finite(input$power_pmin))) input$power_pmin))
     }
 
     shiny::observeEvent(input$run, {
@@ -260,6 +292,7 @@ mod_results_ui <- function(id) {
                 DT::DTOutput(ns("tab"))),
     shiny::uiOutput(ns("slopes_card")),
     shiny::uiOutput(ns("ipma_card")),
+    shiny::uiOutput(ns("nca_card")),
     bslib::card(full_screen = TRUE, bslib::card_header("Model with estimates"),
                 visNetwork::visNetworkOutput(ns("diagram"), height = "640px"))
   )
@@ -268,7 +301,8 @@ mod_results_ui <- function(id) {
 mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
     tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga,
-                                                                                state$fimix, state$pos, state$cta, state$copula) })
+                                                                                state$fimix, state$pos, state$cta, state$copula,
+                                                                                state$nca, state$power) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -286,7 +320,9 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$fimix_error)) paste("FIMIX-PLS was not run:", state$fimix_error),
                 if (!is.null(state$pos_error)) paste("PLS-POS was not run:", state$pos_error),
                 if (!is.null(state$cta_error)) paste("CTA was not run:", state$cta_error),
-                if (!is.null(state$copula_error)) paste("The Gaussian copula test was not run:", state$copula_error))
+                if (!is.null(state$copula_error)) paste("The Gaussian copula test was not run:", state$copula_error),
+                if (!is.null(state$nca_error)) paste("NCA was not run:", state$nca_error),
+                if (!is.null(state$power_error)) paste("The power analysis was not run:", state$power_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
@@ -312,6 +348,16 @@ mod_results_server <- function(id, state) {
     output$ipma_plot <- shiny::renderPlot({
       shiny::req(state$ipma)
       pl_plot_ipma(state$ipma, if (identical(input$table, "IPMA: indicators")) "indicators" else "constructs")
+    })
+    output$nca_card <- shiny::renderUI({
+      shiny::req(state$nca, isTRUE(startsWith(input$table, "NCA")))
+      bslib::card(bslib::card_header("NCA ceiling plot"),
+        shiny::selectInput(session$ns("nca_cond"), "Condition", state$nca$conditions),
+        shiny::plotOutput(session$ns("nca_plot"), height = "460px"))
+    })
+    output$nca_plot <- shiny::renderPlot({
+      shiny::req(state$nca, input$nca_cond %in% state$nca$conditions)
+      pl_plot_nca(state$nca, input$nca_cond)
     })
     output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); pl_plot_slopes(state$result$simple_slopes) })
     output$xlsx <- shiny::downloadHandler(
