@@ -1,6 +1,6 @@
 Package: pathlab
 Title: Interactive PLS-SEM and Related Path Modelling in Shiny
-Version: 0.0.1
+Version: 0.1.0
 Authors@R: person("Avinash", role = c("aut", "cre"), email = "maintainer@example.org")
 Description: A Shiny application and engine layer for partial least squares
     structural equation modelling (PLS-SEM), CB-SEM, GSCA, NCA and related
@@ -10,15 +10,22 @@ License: GPL-3
 Encoding: UTF-8
 Depends: R (>= 4.2.0)
 Imports:
+    bslib,
+    DT,
     jsonlite,
-    stats
+    parallel,
+    shiny,
+    stats,
+    tools,
+    utils,
+    visNetwork
 Suggests:
     seminr (>= 2.6.0),
     seminrExtras,
     cSEM (>= 0.7.1),
     lavaan,
-    shiny,
-    bslib,
-    DT,
+    openxlsx,
+    readxl,
+    haven,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

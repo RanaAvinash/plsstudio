@@ -27,7 +27,7 @@ pl_estimate <- function(spec, data, settings = pl_settings(), engine = "seminr")
   structure(res, class = "pl_result")
 }
 
-pl_assess <- function(spec, fit) {
+pl_assess <- function(spec, fit, light = FALSE) {
   nm <- spec_names(spec)
   Xs <- fit$data_std
   Y <- apply(fit$scores, 2, function(v) (v - mean(v)) / stats::sd(v))
@@ -43,7 +43,7 @@ pl_assess <- function(spec, fit) {
   }))
   weights <- long(function(j) unname(fit$weights[[j]]))
   loadings <- long(function(j) drop(stats::cor(Xs[, blocks[[j]], drop = FALSE], Y[, j])))
-  cross <- stats::cor(Xs, Y)
+  cross <- if (light) NULL else stats::cor(Xs, Y)
 
   # Structural model
   endo <- unique(E$to)
@@ -59,7 +59,7 @@ pl_assess <- function(spec, fit) {
     paths$coef[paths$to == t] <- b[match(paths$from[paths$to == t], p)]
     r2t <- r2fun(t, p)
     r2[r2$construct == t, c("r2", "r2_adj")] <- c(r2t, 1 - (1 - r2t) * (n - 1) / (n - length(p) - 1))
-    for (q in p) {
+    if (!light) for (q in p) {
       i <- E$from == q & E$to == t
       f2$f2[i] <- (r2t - r2fun(t, setdiff(p, q))) / (1 - r2t)
       vif_inner$vif[i] <- 1 / (1 - r2fun(q, setdiff(p, q)))
@@ -70,6 +70,10 @@ pl_assess <- function(spec, fit) {
   total <- solve(diag(length(nm)) - B) - diag(length(nm))
   dimnames(total) <- list(nm, nm)
 
+  if (light) {
+    return(list(outer_weights = weights, outer_loadings = loadings, paths = paths, r2 = r2,
+                total_effects = total, htmt = assess_htmt(nm, blocks, modes, S)))
+  }
   # Measurement model quality
   rel <- do.call(rbind, lapply(nm, function(j) {
     b <- blocks[[j]]; k <- length(b)
@@ -86,14 +90,7 @@ pl_assess <- function(spec, fit) {
     data.frame(construct = j, mode = modes[[j]], alpha = alpha, rho_a = rhoa,
                rho_c = rhoc, ave = mean(l^2))
   }))
-  # HTMT for mode A constructs; a single-item construct has monotrait 1
-  refl <- nm[modes[nm] == "A"]
-  htmt <- matrix(NA_real_, length(refl), length(refl), dimnames = list(refl, refl))
-  mono <- function(j) {
-    if (length(blocks[[j]]) == 1) return(1)
-    Sj <- S[blocks[[j]], blocks[[j]]]; mean(Sj[upper.tri(Sj)]) }
-  for (a in refl) for (b in refl) if (a != b)
-    htmt[a, b] <- mean(S[blocks[[a]], blocks[[b]]]) / sqrt(mono(a) * mono(b))
+  htmt <- assess_htmt(nm, blocks, modes, S)
   fl <- R; diag(fl) <- sqrt(rel$ave[match(nm, rel$construct)])
   vif_outer <- long(function(j) {
     b <- blocks[[j]]
@@ -154,4 +151,16 @@ pl_compare <- function(spec, data, settings = pl_settings(), engines = pl_engine
     r2 = cbind(fits[[1]]$r2["construct"], tab("r2", "r2")))
   maxdiff <- sapply(out, function(d) max(apply(as.matrix(d[engines]), 1, function(r) diff(range(r)))))
   list(tables = out, max_abs_diff = maxdiff, fits = fits)
+}
+
+# HTMT for mode A constructs; a single-item construct has monotrait 1
+assess_htmt <- function(nm, blocks, modes, S) {
+  refl <- nm[modes[nm] == "A"]
+  htmt <- matrix(NA_real_, length(refl), length(refl), dimnames = list(refl, refl))
+  mono <- function(j) {
+    if (length(blocks[[j]]) == 1) return(1)
+    Sj <- S[blocks[[j]], blocks[[j]]]; mean(Sj[upper.tri(Sj)]) }
+  for (a in refl) for (b in refl) if (a != b)
+    htmt[a, b] <- mean(S[blocks[[a]], blocks[[b]]]) / sqrt(mono(a) * mono(b))
+  htmt
 }
