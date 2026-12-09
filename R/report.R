@@ -3,7 +3,7 @@
 #' Turns a result (and optional bootstrap) into the named list of tables
 #' that the results view, the Excel export and the HTML export all show.
 
-pl_report_tables <- function(res, boot = NULL, predict = NULL, digits = 3) {
+pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -113,6 +113,23 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, digits = 3) {
                 if (predict$approach == "EA") "earliest antecedents" else "direct antecedents",
                 if (is.null(predict$cvpat)) "not run" else if (predict$cvpat_alternative == "greater")
                   "one-sided (PLS-SEM loss smaller)" else "two-sided")))
+  }
+  if (!is.null(ipma)) {
+    tables[["IPMA: constructs"]] <- r(data.frame(construct = ipma$constructs$construct,
+      `Importance (unstandardised total effect)` = ipma$constructs$importance,
+      `Standardised total effect` = ipma$constructs$importance_std,
+      `Performance (0-100)` = ipma$constructs$performance, check.names = FALSE))
+    tables[["IPMA: indicators"]] <- r(data.frame(construct = ipma$indicators$construct, indicator = ipma$indicators$indicator,
+      `Rescaled outer weight` = ipma$indicators$rescaled_weight, Importance = ipma$indicators$importance,
+      `Performance (0-100)` = ipma$indicators$performance, check.names = FALSE))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("IPMA target", "IPMA target performance", "IPMA predecessors", "IPMA indicator ranges"),
+      value = c(ipma$target, sprintf("%.1f", ipma$target_performance),
+                if (ipma$predecessors == "all") "direct and indirect" else "direct only",
+                if (ipma$scale_source == "observed") "observed minimum and maximum" else
+                  paste(unique(sprintf("%g to %g", ipma$scale$min, ipma$scale$max)), collapse = ", "))))
+    if (length(ipma$negative_weights)) tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = "IPMA warning", value = paste("Negative outer weights for", paste(ipma$negative_weights, collapse = ", "))))
   }
   tables
 }

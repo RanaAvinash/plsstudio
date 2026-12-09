@@ -13,6 +13,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Higher-order constructs** (`pl_hoc`): reflective or formative, estimated with the disjoint two-stage, embedded two-stage or repeated indicators approach. Lower-order measurement results are reported from stage 1.
 - **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers.
 - **PLSpredict and CVPAT** (`pl_predict`): repeated k-fold cross-validation (default 10 folds x 10 repetitions) with the earliest or direct antecedents approach. Reports Q2predict, RMSE, MAE and MAPE for PLS-SEM and the linear model benchmark per indicator, Q2predict, RMSE and MAE per construct, and CVPAT (Liengaard et al. 2021) against the indicator average and linear model benchmarks. Predictions and losses match SEMinR's `predict_pls` and seminrExtras' `assess_cvpat` exactly on the same folds.
+- **IPMA** (`pl_ipma`, `pl_plot_ipma`): importance-performance map for a target construct, at construct and indicator level. Indicators are rescaled to 0-100 (observed or given scale ranges), construct scores use rescaled outer weights, and importance is the unstandardised total effect. Direct-only or all predecessors.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -32,6 +33,7 @@ Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indic
 ![Background calculations](docs/calculations.png)
 ![Interaction term methods](docs/interaction-methods.png)
 ![CVPAT](docs/cvpat.png)
+![IPMA](docs/ipma.png)
 
 ## Quick start in R
 
@@ -60,6 +62,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/app_*.R`, `R/run_app.R` | Shiny modules: data, model, calculate, results |
 | `R/jobs.R` | Background calculations (callr) |
 | `R/predict.R` | PLSpredict and CVPAT |
+| `R/ipma.R` | Importance-performance map analysis |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
@@ -69,4 +72,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 3 continues with IPMA, then multigroup analysis (MGA, MICOM), FIMIX and POS segmentation. PLSpredict for models with interaction terms is also still to come.
+Step 3 continues with multigroup analysis (MGA, MICOM), then FIMIX and POS segmentation. PLSpredict for models with interaction terms is also still to come.

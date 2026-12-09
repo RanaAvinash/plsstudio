@@ -7,7 +7,8 @@
 #'   optionally `boot` (a list of `pl_bootstrap()` arguments: nboot, ci,
 #'   alpha, seed, cores) and `boot_spec` (the spec to bootstrap, if it
 #'   differs from `spec`, e.g. for PLSc), and `predict` (a list of
-#'   `pl_predict()` arguments: folds, reps, approach, seed, alternative).
+#'   `pl_predict()` arguments: folds, reps, approach, seed, alternative)
+#'   and `ipma` (target, scale_min, scale_max, predecessors).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   prog(0, "Estimating the model")
@@ -32,10 +33,19 @@ pl_run_job <- function(job, progress = NULL) {
                        progress = function(f) prog(start + (1 - start) * f)),
                      error = function(e) conditionMessage(e))
   }
+  ipma <- NULL; ipma_error <- NULL
+  if (!is.null(job$ipma)) {
+    a <- job$ipma
+    ipma <- tryCatch(withCallingHandlers(
+      pl_ipma(job$spec, job$data, job$settings, target = a$target, scale_min = a$scale_min,
+              scale_max = a$scale_max, predecessors = a$predecessors),
+      warning = function(w) invokeRestart("muffleWarning")), error = function(e) conditionMessage(e))
+    if (is.character(ipma)) { ipma_error <- ipma; ipma <- NULL }
+  }
   pred_error <- if (is.character(pred)) pred
   if (is.character(pred)) pred <- NULL
   prog(1, "Done")
-  list(result = res, boot = boot, predict = pred, predict_error = pred_error)
+  list(result = res, boot = boot, predict = pred, predict_error = pred_error, ipma = ipma, ipma_error = ipma_error)
 }
 
 #' Start a calculation in a background R process
@@ -113,7 +123,8 @@ job_summary <- function(job) {
   paste0(job$engine, ", ", s$weighting_scheme, " scheme",
          if (isTRUE(s$consistent)) ", PLSc" else "",
          if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "",
-         if (!is.null(job$predict)) sprintf(", PLSpredict %dx%d", job$predict$folds, job$predict$reps) else "")
+         if (!is.null(job$predict)) sprintf(", PLSpredict %dx%d", job$predict$folds, job$predict$reps) else "",
+         if (!is.null(job$ipma)) paste0(", IPMA on ", job$ipma$target) else "")
 }
 
 job_error_message <- function(e) {
