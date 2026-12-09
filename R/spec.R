@@ -73,7 +73,9 @@ pl_hoc <- function(name, dimensions, type = c("reflective", "formative"),
   list(name = name, dimensions = unname(dimensions), type = type, method = method)
 }
 
-pl_spec <- function(constructs, paths, name = "model", interactions = list(), hocs = list()) {
+#' `layout` optionally fixes where constructs are drawn: a named list,
+#' one `list(x =, y =)` per construct name (set by the model editor).
+pl_spec <- function(constructs, paths, name = "model", interactions = list(), hocs = list(), layout = NULL) {
   if (!is.null(constructs$name)) constructs <- list(constructs)
   # pl_path() returns a list of paths; allow a list of such lists
   flat <- list()
@@ -87,6 +89,7 @@ pl_spec <- function(constructs, paths, name = "model", interactions = list(), ho
                          constructs = unname(constructs), paths = flat,
                          interactions = unname(interactions), hocs = unname(hocs)),
                     class = "pl_spec")
+  if (length(layout)) spec$layout <- layout
   pl_validate_spec(spec)
   spec
 }
@@ -159,6 +162,9 @@ pl_topo_order <- function(spec) {
   out
 }
 
+# The model structure without the drawing layout (to compare models)
+spec_structure_json <- function(spec) { s <- unclass(spec); s$layout <- NULL; jsonlite::toJSON(s, auto_unbox = TRUE) }
+
 pl_spec_to_json <- function(spec, pretty = TRUE) {
   jsonlite::toJSON(unclass(spec), auto_unbox = TRUE, pretty = pretty)
 }
@@ -170,6 +176,7 @@ pl_spec_from_json <- function(json) {
   if (is.null(x$interactions)) x$interactions <- list()
   if (is.null(x$hocs)) x$hocs <- list()
   x$hocs <- lapply(x$hocs, function(h) { h$dimensions <- unlist(h$dimensions); h })
+  if (!is.null(x$layout)) x$layout <- lapply(x$layout, function(p) list(x = as.numeric(p$x), y = as.numeric(p$y)))
   spec <- structure(x, class = "pl_spec")
   pl_validate_spec(spec)
   spec

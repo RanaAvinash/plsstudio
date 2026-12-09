@@ -7,6 +7,19 @@
 
 pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
   if (!requireNamespace("visNetwork", quietly = TRUE)) stop("Package visNetwork is not installed.")
+  g <- diagram_graph(spec, res, show_indicators, digits)
+  diagram_widget(g$nodes, g$edges)
+}
+
+# Nodes and edges of the diagram. Works on a draft model too (constructs
+# without paths), for the editor. Construct positions come from
+# spec$layout where set, otherwise from a layered layout by causal depth.
+diagram_graph <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
+  if (!length(spec$constructs) && !length(spec$hocs) && !length(spec$interactions))
+    return(list(nodes = data.frame(id = character(), label = character(), shape = character(), group = character(),
+                                   x = numeric(), y = numeric(), owner = character()),
+                edges = data.frame(id = character(), from = character(), to = character(), arrows = character())))
+  layout <- spec$layout
   inter <- vapply(spec$interactions, `[[`, "", "name")
   hocs <- spec$hocs
   hnames <- vapply(hocs, `[[`, "", "name")
@@ -42,6 +55,9 @@ pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
   }
   lv$x <- depth[nm] * col_w
   lv$y <- y[nm]
+  for (k in intersect(names(layout), nm)) { lv$x[lv$id == k] <- layout[[k]]$x; lv$y[lv$id == k] <- layout[[k]]$y }
+  lv$owner <- lv$id
+  has_in <- depth[nm] > 0
   # edge labels: path coefficients; for a two-stage HOC, the stage-2 loading
   # or weight of each LOC
   elab <- function(from, to) {
@@ -54,21 +70,26 @@ pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
     }
     if (length(v)) f(v[1]) else ""
   }
-  edges <- data.frame(from = E$from, to = E$to, arrows = "to", width = 2, dashes = E$from %in% inter,
-                      label = mapply(elab, E$from, E$to, USE.NAMES = FALSE), stringsAsFactors = FALSE)
+  edges <- data.frame(id = if (nrow(E)) paste0("e:", E$from, "|", E$to) else character(), from = E$from, to = E$to,
+                      arrows = rep("to", nrow(E)), width = rep(2, nrow(E)),
+                      dashes = E$from %in% inter,
+                      label = if (nrow(E)) mapply(elab, E$from, E$to, USE.NAMES = FALSE) else character(),
+                      stringsAsFactors = FALSE)
   # an edge that skips a column is curved so it does not run through a construct
   skip <- abs(depth[E$to] - depth[E$from]) > 1
   edges$smooth.enabled <- skip
-  edges$smooth.type <- "curvedCW"
-  edges$smooth.roundness <- 0.25
+  edges$smooth.type <- rep("curvedCW", nrow(E))
+  edges$smooth.roundness <- rep(0.25, nrow(E))
   nodes <- lv
-  if (show_indicators) {
-    ind <- do.call(rbind, lapply(Filter(function(k) !k$name %in% c(inter, hnames), spec$constructs), function(k) data.frame(
+  if (show_indicators && length(spec$constructs)) {
+    ind <- do.call(rbind, lapply(Filter(function(k) !k$name %in% c(inter, hnames) && length(k$indicators), spec$constructs), function(k) {
+      cx <- lv$x[lv$id == k$name]; cy <- lv$y[lv$id == k$name]
+      data.frame(
       id = paste0("i:", k$indicators), label = k$indicators, shape = "box", group = "Indicator",
-      x = depth[[k$name]] * col_w + ifelse(depth[[k$name]] == 0, -190, 175),
-      y = y[[k$name]] + (seq_along(k$indicators) - (length(k$indicators) + 1) / 2) * row_h,
-      construct = k$name, mode = k$mode,
-      indicator = k$indicators, stringsAsFactors = FALSE)))
+      x = cx + ifelse(unname(has_in[nm == k$name]), 175, -190),
+      y = cy + (seq_along(k$indicators) - (length(k$indicators) + 1) / 2) * row_h,
+      owner = k$name, construct = k$name, mode = k$mode,
+      indicator = k$indicators, stringsAsFactors = FALSE)}))
     lab <- if (is.null(res)) rep("", nrow(ind)) else {
       tab <- ifelse(ind$mode == "B", "weights", "loadings")
       mapply(function(cn, i, t) {
@@ -81,18 +102,24 @@ pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
         }
         if (length(v)) f(v[1]) else "" }, ind$construct, ind$indicator, tab)
     }
-    ie <- data.frame(from = ifelse(ind$mode == "B", ind$id, ind$construct),
+    ie <- data.frame(id = paste0("m:", ind$indicator), from = ifelse(ind$mode == "B", ind$id, ind$construct),
                      to = ifelse(ind$mode == "B", ind$construct, ind$id),
                      arrows = "to", width = 1, dashes = FALSE, label = unname(lab),
                      smooth.enabled = FALSE, smooth.type = "curvedCW", smooth.roundness = 0.25, stringsAsFactors = FALSE)
-    nodes <- rbind(nodes, ind[names(lv)])
-    edges <- rbind(edges, ie)
+    if (!is.null(ind)) {
+      nodes <- rbind(nodes, ind[names(lv)])
+      edges <- rbind(edges, ie)
+    }
   }
   big <- nodes$shape != "box"
   nodes$font.size <- ifelse(big, 30, 20)
   nodes$margin <- ifelse(big, 14, 6)
   # the labels are built as UTF-8 (the R-squared sign); mark them so in any locale
   Encoding(nodes$label) <- "UTF-8"
+  list(nodes = nodes, edges = edges)
+}
+
+diagram_widget <- function(nodes, edges) {
   visNetwork::visNetwork(nodes, edges, width = "100%") |>
     visNetwork::visGroups(groupname = "Mode A", color = list(background = "#ccfbf1", border = "#0f766e")) |>
     visNetwork::visGroups(groupname = "Mode B", color = list(background = "#fef3c7", border = "#b45309")) |>
