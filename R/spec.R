@@ -25,13 +25,33 @@ pl_path <- function(from, to) {
 
 #' Interaction term for moderation
 #'
-#' `iv` and `moderator` are construct names. The two-stage approach (the
-#' SmartPLS default) builds the term from first-stage construct scores.
+#' `iv` and `moderator` are construct names. Methods:
+#'
+#' * "two_stage" (default, as in SmartPLS 4): the term is the product of
+#'   the standardised construct scores from the main-effects model, entered
+#'   as a single-indicator construct. Its coefficient is reported for that
+#'   product, not re-standardised.
+#' * "product_indicator": the term is a mode A construct measured by every
+#'   pairwise product of the two constructs' indicators. `product` sets how
+#'   the indicators are scaled before multiplying: "standardized" (default),
+#'   "mean_centered" or "unstandardized".
+#' * "orthogonal": like product indicators (standardised), but each product
+#'   is replaced by its residual from a regression on all the indicators of
+#'   both constructs, so the term is uncorrelated with them.
 pl_interaction <- function(iv, moderator, name = paste0(iv, "*", moderator),
-                           method = c("two_stage")) {
+                           method = c("two_stage", "product_indicator", "orthogonal"),
+                           product = c("standardized", "mean_centered", "unstandardized")) {
   method <- match.arg(method)
+  product <- match.arg(product)
   stopifnot(is.character(iv), length(iv) == 1, is.character(moderator), length(moderator) == 1)
-  list(name = name, iv = iv, moderator = moderator, method = method)
+  list(name = name, iv = iv, moderator = moderator, method = method, product = product)
+}
+
+interaction_method_label <- function(it) {
+  switch(if (is.null(it$method)) "two_stage" else it$method,
+         two_stage = "two-stage",
+         product_indicator = paste0("product indicator, ", gsub("_", "-", if (is.null(it$product)) "standardized" else it$product)),
+         orthogonal = "orthogonalizing")
 }
 
 #' Higher-order construct
@@ -161,7 +181,7 @@ print.pl_spec <- function(x, ...) {
     cat(sprintf("  %-10s mode %s %-9s <- %s\n", k$name, k$mode, k$type,
                 paste(k$indicators, collapse = ", ")))
   for (h in x$hocs) cat(sprintf("  %-10s higher-order (%s, %s) <- %s\n", h$name, h$type, h$method, paste(h$dimensions, collapse = ", ")))
-  for (it in x$interactions) cat(sprintf("  %-10s interaction %s x %s (%s)\n", it$name, it$iv, it$moderator, it$method))
+  for (it in x$interactions) cat(sprintf("  %-10s interaction %s x %s (%s)\n", it$name, it$iv, it$moderator, interaction_method_label(it)))
   for (p in x$paths) cat(sprintf("  %s -> %s\n", p$from, p$to))
   invisible(x)
 }
@@ -184,13 +204,33 @@ spec_main_effects <- function(spec) {
   s
 }
 
-# The model with each interaction as a single-indicator construct (stage 2)
-spec_expand_interactions <- function(spec) {
+# The model with each interaction as a construct: a single indicator for
+# the two-stage approach, the product indicators (named in `items`) otherwise
+spec_expand_interactions <- function(spec, items = list()) {
   s <- spec
-  s$constructs <- c(spec$constructs, lapply(spec$interactions, function(it)
-    c(pl_construct(it$name, it$name), list(interaction = TRUE))))
+  s$constructs <- c(spec$constructs, lapply(spec$interactions, function(it) {
+    ind <- if (is.null(items[[it$name]])) it$name else items[[it$name]]
+    c(pl_construct(it$name, ind), list(interaction = TRUE))
+  }))
   s$interactions <- list()
   s
+}
+
+# Product indicators for an interaction, as data columns named "x*y"
+interaction_indicators <- function(it, spec, X) {
+  ind_of <- function(n) spec$constructs[[match(n, spec_names(spec))]]$indicators
+  a <- ind_of(it$iv); b <- ind_of(it$moderator)
+  prod <- if (it$method == "orthogonal" || is.null(it$product)) "standardized" else it$product
+  sc <- function(v) switch(prod, standardized = (v - mean(v)) / stats::sd(v),
+                           mean_centered = v - mean(v), unstandardized = v)
+  out <- list()
+  for (i in a) for (j in b) out[[paste0(i, "*", j)]] <- sc(X[[i]]) * sc(X[[j]])
+  out <- as.data.frame(out, check.names = FALSE)
+  if (it$method == "orthogonal") {
+    Z <- cbind(1, as.matrix(X[c(a, b)]))
+    out[] <- lapply(out, function(y) as.numeric(stats::lm.fit(Z, y)$residuals))
+  }
+  out
 }
 
 # Repeated indicators version of the model: each HOC becomes a construct

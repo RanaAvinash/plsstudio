@@ -87,21 +87,44 @@ fit_core_interactions <- function(spec, X, settings, engine, light = FALSE) {
     fit <- run_engine(spec, X, settings, engine)
     return(list(res = pl_assess(spec, fit, light), fit = fit, spec = spec))
   }
-  s1 <- spec_main_effects(spec)
-  f1 <- run_engine(s1, X, settings, engine)
-  std <- function(v) (v - mean(v)) / stats::sd(v)
+  meth <- vapply(spec$interactions, function(it) if (is.null(it$method)) "two_stage" else it$method, "")
   X2 <- X
-  for (it in spec$interactions)
-    X2[[it$name]] <- std(f1$scores[, it$iv]) * std(f1$scores[, it$moderator])
-  s2 <- spec_expand_interactions(spec)
+  items <- list()
+  f1 <- NULL
+  if (any(meth == "two_stage")) {
+    s1 <- spec_main_effects(spec)
+    f1 <- run_engine(s1, X, settings, engine)
+  }
+  std <- function(v) (v - mean(v)) / stats::sd(v)
+  for (k in seq_along(spec$interactions)) {
+    it <- spec$interactions[[k]]
+    if (meth[k] == "two_stage") {
+      X2[[it$name]] <- std(f1$scores[, it$iv]) * std(f1$scores[, it$moderator])
+    } else {
+      pi <- interaction_indicators(it, spec, X)
+      clash <- intersect(names(pi), names(X))
+      if (length(clash)) stop("Data columns clash with product indicator names: ", paste(clash, collapse = ", "))
+      X2[names(pi)] <- pi
+      items[[it$name]] <- names(pi)
+    }
+  }
+  s2 <- spec_expand_interactions(spec, items)
   fit <- run_engine(s2, X2, settings, engine)
   res <- pl_assess(s2, fit, light)
-  # Report each interaction coefficient for the product of standardised
-  # scores itself (not re-standardised), as SEMinR and Hair et al. (2021)
-  # do, so that a simple slope is b_iv + b_interaction * m.
-  for (it in spec$interactions) {
+  # Report each two-stage interaction coefficient for the product of
+  # standardised scores itself (not re-standardised), as SmartPLS, SEMinR
+  # and Hair et al. (2021) do, so that a simple slope is b_iv + b_int * m.
+  # For product-indicator and orthogonal terms the construct score is put
+  # back on the scale of the products, as SEMinR does: it is multiplied by
+  # the loading-weighted mean SD of the product indicators.
+  for (k in seq_along(spec$interactions)) {
+    it <- spec$interactions[[k]]
+    scale <- if (meth[k] == "two_stage") stats::sd(X2[[it$name]]) else {
+      l <- res$outer_loadings[res$outer_loadings$construct == it$name, ]
+      sum(vapply(X2[l$indicator], stats::sd, 0) * abs(l$value)) / sum(abs(l$value))
+    }
     i <- res$paths$from == it$name
-    res$paths$coef[i] <- res$paths$coef[i] / stats::sd(X2[[it$name]])
+    res$paths$coef[i] <- res$paths$coef[i] / scale
   }
   eff <- structural_effects(res$paths, spec_names(s2))
   res[c("total_effects", "indirect", "total_indirect")] <- eff[c("total", "indirect", "total_indirect")]
