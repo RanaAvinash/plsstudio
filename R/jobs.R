@@ -11,13 +11,15 @@
 #'   and `ipma` (target, scale_min, scale_max, predecessors) and `mga`
 #'   (group, levels, nboot, nperm, seed, alpha, cores), `fimix` (K, nstart,
 #'   seed), `pos` (K, nstart, seed), `cta` and `copula` (nboot, alpha, seed),
-#'   `nca` (arguments of `pl_nca()`) and `power` (arguments of `pl_power()`).
+#'   `nca` (arguments of `pl_nca()`), `power` (arguments of `pl_power()`)
+#'   and `cbsem` (arguments of `pl_cbsem()`).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   # Share of the progress bar for each heavy stage that will run
   heavy <- c(boot = !is.null(job$boot), predict = !is.null(job$predict), mga = !is.null(job$mga),
              fimix = !is.null(job$fimix), pos = !is.null(job$pos), cta = !is.null(job$cta),
-             copula = !is.null(job$copula), nca = !is.null(job$nca))
+             copula = !is.null(job$copula), nca = !is.null(job$nca),
+             cbsem = !is.null(job$cbsem))
   share <- if (any(heavy)) 0.95 / sum(heavy) else 0
   at <- 0.05
   stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
@@ -78,6 +80,14 @@ pl_run_job <- function(job, progress = NULL) {
     p <- stage("Necessary condition analysis")
     nca <- attempt(do.call(pl_nca, c(list(job$spec, job$data, job$settings, progress = p), job$nca)))
   }
+  cbsem <- NULL
+  if (!is.null(job$cbsem)) {
+    p <- stage(if (isTRUE(job$cbsem$cfa)) "Confirmatory factor analysis" else "CB-SEM")
+    cs <- if (!is.null(job$boot_spec)) job$boot_spec else job$spec
+    cbsem <- attempt(do.call(pl_cbsem, c(list(cs, job$data, job$settings), job$cbsem)))
+    if (!is.character(cbsem)) cbsem$lavaan <- NULL
+    p(1)
+  }
   power <- NULL
   if (!is.null(job$power))
     power <- attempt(do.call(pl_power, c(list(job$spec, job$data, job$settings, engine = job$engine), job$power)))
@@ -94,7 +104,8 @@ pl_run_job <- function(job, progress = NULL) {
        ipma = val(ipma), ipma_error = err(ipma), mga = val(mga), mga_error = err(mga),
        fimix = val(fimix), fimix_error = err(fimix), pos = val(pos), pos_error = err(pos),
        cta = val(cta), cta_error = err(cta), copula = val(copula), copula_error = err(copula),
-       nca = val(nca), nca_error = err(nca), power = val(power), power_error = err(power))
+       nca = val(nca), nca_error = err(nca), power = val(power), power_error = err(power),
+       cbsem = val(cbsem), cbsem_error = err(cbsem))
 }
 
 #' Start a calculation in a background R process
@@ -180,7 +191,8 @@ job_summary <- function(job) {
          if (!is.null(job$cta)) ", CTA" else "",
          if (!is.null(job$copula)) ", Gaussian copulas" else "",
          if (!is.null(job$nca)) paste0(", NCA on ", job$nca$target) else "",
-         if (!is.null(job$power)) ", power" else "")
+         if (!is.null(job$power)) ", power" else "",
+         if (!is.null(job$cbsem)) paste0(", ", if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " (", job$cbsem$estimator, ")") else "")
 }
 
 job_error_message <- function(e) {

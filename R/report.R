@@ -4,7 +4,7 @@
 #' that the results view, the Excel export and the HTML export all show.
 
 pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
-                             cta = NULL, copula = NULL, nca = NULL, power = NULL, digits = 3) {
+                             cta = NULL, copula = NULL, nca = NULL, power = NULL, cbsem = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -176,6 +176,29 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = c("NCA outcome", "NCA scores", "NCA scope", "NCA permutations"),
       value = c(nca$target, nca$scores_type, nca$scope, nca$nperm)))
+  }
+  if (!is.null(cbsem)) {
+    lab <- if (cbsem$cfa) "CFA" else "CB-SEM"
+    ci <- function(d) { names(d)[names(d) == "ci.lower"] <- "CI low"; names(d)[names(d) == "ci.upper"] <- "CI up"
+                        names(d)[names(d) == "std"] <- "standardized"; d }
+    tables[[paste0(lab, ": model fit")]] <- data.frame(measure = cbsem$fit$measure,
+      value = ifelse(cbsem$fit$measure %in% c("Degrees of freedom", "Null model df", "Parameters", "Observations"),
+                     sprintf("%.0f", cbsem$fit$value),
+                     sprintf("%.3f", cbsem$fit$value)))
+    if (nrow(cbsem$paths)) tables[[paste0(lab, ": path coefficients")]] <- r(ci(cbsem$paths))
+    tables[[paste0(lab, ": loadings")]] <- r(ci(cbsem$loadings))
+    if (nrow(cbsem$r2)) tables[[paste0(lab, ": R-square")]] <- r(cbsem$r2)
+    if (!is.null(cbsem$total_effects)) tables[[paste0(lab, ": total effects (standardized)")]] <- r(cbsem$total_effects)
+    tables[[paste0(lab, ": reliability and validity")]] <- r(stats::setNames(cbsem$reliability,
+      c("construct", "Cronbach's alpha", "composite reliability (rho_c)", "AVE")))
+    tables[[paste0(lab, ": Fornell-Larcker")]] <- mat(cbsem$fornell_larcker, "construct")
+    tables[[paste0(lab, ": latent variable correlations")]] <- mat(cbsem$latent_cor, "construct")
+    if (nrow(cbsem$covariances)) tables[[paste0(lab, ": latent covariances")]] <- r(ci(cbsem$covariances))
+    if (!is.null(cbsem$modindices)) tables[[paste0(lab, ": modification indices")]] <- r(cbsem$modindices)
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c(paste(lab, "estimator"), paste(lab, "missing values"), paste(lab, "observations"), paste(lab, "standard errors")),
+      value = c(cbsem$estimator, cbsem$missing, cbsem$n,
+                if (cbsem$se == "bootstrap") sprintf("bootstrap (%d)", cbsem$nboot) else "standard")))
   }
   if (!is.null(power)) {
     nice <- function(d, map) { names(d) <- ifelse(names(d) %in% names(map), map[names(d)], names(d)); d }

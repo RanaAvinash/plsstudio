@@ -1,0 +1,83 @@
+hs_spec <- pl_spec(list(pl_construct("visual", paste0("x", 1:3)), pl_construct("textual", paste0("x", 4:6)),
+                        pl_construct("speed", paste0("x", 7:9))),
+                   pl_path("visual", c("textual", "speed")), name = "hs")
+
+test_that("CFA reproduces lavaan's Holzinger-Swineford example", {
+  skip_if_not_installed("lavaan")
+  hs <- lavaan::HolzingerSwineford1939
+  r <- pl_cbsem(hs_spec, hs, cfa = TRUE)
+  ref <- lavaan::cfa("visual =~ x1 + x2 + x3\ntextual =~ x4 + x5 + x6\nspeed =~ x7 + x8 + x9", hs)
+  fm <- lavaan::fitMeasures(ref)
+  get <- function(m) r$fit$value[r$fit$measure == m]
+  expect_equal(get("Chi-square"), unname(fm["chisq"]))
+  expect_equal(get("Chi-square"), 85.306, tolerance = 1e-4)          # published value
+  expect_equal(get("Degrees of freedom"), 24)
+  for (m in c(CFI = "cfi", TLI = "tli", RMSEA = "rmsea", SRMR = "srmr", GFI = "gfi", AIC = "aic", BIC = "bic"))
+    expect_equal(get(names(which(c(CFI = "cfi", TLI = "tli", RMSEA = "rmsea", SRMR = "srmr", GFI = "gfi", AIC = "aic", BIC = "bic") == m))),
+                 unname(fm[m]), info = m)
+  pe <- lavaan::standardizedSolution(ref)
+  pe <- pe[pe$op == "=~", ]
+  expect_equal(r$loadings$std, pe$est.std, tolerance = 1e-6)
+  # reliability from the standardised loadings, alpha from the raw data
+  l <- pe$est.std[pe$lhs == "textual"]
+  rel <- r$reliability[r$reliability$construct == "textual", ]
+  expect_equal(rel$rho_c, sum(l)^2 / (sum(l)^2 + sum(1 - l^2)))
+  expect_equal(rel$AVE, mean(l^2))
+  expect_equal(rel$cronbach_alpha, psych::alpha(hs[paste0("x", 4:6)])$total$raw_alpha, tolerance = 1e-8)
+  expect_equal(unname(diag(r$fornell_larcker)), sqrt(r$reliability$AVE))
+  expect_equal(nrow(r$paths), 0)
+  expect_equal(nrow(r$covariances), 3)
+})
+
+test_that("CB-SEM translates the structural model, single items, HOCs and options", {
+  skip_if_not_installed("lavaan")
+  m <- models$extended
+  expect_error(pl_cbsem(m, corp, set99), "formative")
+  r <- pl_cbsem(m, corp, set99, formative = "reflective")
+  expect_match(r$syntax, "CUSA =~ 1\\*cusa", fixed = FALSE)
+  expect_match(r$syntax, "cusa ~~ 0\\*cusa")
+  ref <- lavaan::sem(r$syntax, prepare_data(m, corp, modifyList(set99, list(missing = "casewise"))))
+  expect_equal(r$paths$estimate, lavaan::parameterEstimates(ref)$est[lavaan::parameterEstimates(ref)$op == "~"])
+  expect_equal(r$n, 336)
+  expect_equal(nrow(r$paths), 13)
+  expect_true(all(r$r2$r2 > 0 & r$r2$r2 < 1))
+  tot <- r$total_effects
+  expect_equal(tot$total[tot$from == "LIKE" & tot$to == "CUSL"],
+               r$paths$std[r$paths$from == "LIKE" & r$paths$to == "CUSL"] +
+               r$paths$std[r$paths$from == "LIKE" & r$paths$to == "CUSA"] * r$paths$std[r$paths$from == "CUSA" & r$paths$to == "CUSL"])
+  f <- pl_cbsem(m, corp, set99, formative = "reflective", missing = "fiml")
+  expect_equal(f$n, 344)
+  expect_error(pl_cbsem(m, corp, set99, formative = "reflective", missing = "fiml", estimator = "MLR"), "FIML")
+  rob <- pl_cbsem(m, corp, set99, formative = "reflective", estimator = "MLR")
+  expect_true(all(c("Chi-square (scaled)", "CFI (robust)", "RMSEA (robust)") %in% rob$fit$measure))
+  b <- suppressWarnings(pl_cbsem(hs_spec, lavaan::HolzingerSwineford1939, se = "bootstrap", nboot = 40, seed = 2))
+  expect_equal(b$se, "bootstrap")
+  expect_equal(b$paths$estimate, pl_cbsem(hs_spec, lavaan::HolzingerSwineford1939)$paths$estimate)
+  h <- pl_cbsem(hoc_model("disjoint_two_stage"), corp, set99, formative = "reflective")
+  expect_true(all(c("COMP", "LIKE") %in% h$loadings$indicator[h$loadings$construct == "REP"]))
+  expect_true("REP" %in% h$reliability$construct)
+  expect_error(pl_cbsem(moderation_model, corp, set99), "interaction")
+})
+
+test_that("CB-SEM flows through jobs, reports and the app", {
+  skip_if_not_installed("lavaan")
+  out <- pl_run_job(list(spec = models$extended, data = corp, settings = set99, engine = "native",
+                         cbsem = list(cfa = TRUE, formative = "reflective")))
+  expect_s3_class(out$cbsem, "pl_cbsem")
+  expect_null(out$cbsem$lavaan)
+  tb <- pl_report_tables(out$result, cbsem = out$cbsem)
+  expect_true(all(c("CFA: model fit", "CFA: loadings", "CFA: reliability and validity", "CFA: Fornell-Larcker") %in% names(tb)))
+  bad <- pl_run_job(list(spec = models$extended, data = corp, settings = set99, engine = "native", cbsem = list()))
+  expect_match(bad$cbsem_error, "formative")
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99", `model-m_name` = "e", `model-m_example` = "extended")
+    session$setInputs(`run-scheme` = "path", `run-max_iter` = 3000, `run-stop` = "7",
+                      `run-missing` = "mean", `run-engine` = "native", `run-consistent` = FALSE,
+                      `run-boot` = FALSE, `run-alpha` = "0.05", `run-seed` = 1, `run-nboot` = 100,
+                      `run-cbsem` = TRUE, `run-cb_model` = "sem", `run-cb_estimator` = "ML", `run-cb_missing` = "listwise",
+                      `run-cb_iter` = 1000, `run-cb_mean` = FALSE, `run-cb_formative` = TRUE, `run-cb_boot` = FALSE,
+                      `run-run` = 1)
+    expect_s3_class(state$cbsem, "pl_cbsem")
+    expect_false(state$cbsem$cfa)
+  })
+})
