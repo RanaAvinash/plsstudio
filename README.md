@@ -22,6 +22,8 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Power and sample size** (`pl_power`): F-test power of each structural equation and of each predictor's f2 (as in G*Power, checked against `pwr`), minimum N for small, medium and large effects, and the inverse square root method (Kock and Hadaya, 2018).
 - **CB-SEM and CFA** (`pl_cbsem`): the same model estimated as a common factor model with lavaan (structural model or confirmatory factor analysis); ML, MLM, MLMVS, MLMV, MLR, GLS, ULS, DWLS and WLS estimators, casewise deletion, FIML or mean replacement, optional mean structure and bootstrap standard errors. Reports unstandardised and standardised estimates, R2, total effects, fit measures (chi-square and scaled versions, CFI, TLI, robust indices, RMSEA with interval, SRMR, GFI, AGFI, NFI, AIC, BIC), Cronbach's alpha, composite reliability, AVE, Fornell-Larcker, latent correlations and modification indices. Reproduces lavaan's Holzinger-Swineford CFA (chi-square 85.306, df 24).
 - **GSCA** (`pl_gsca`): generalized structured component analysis (Hwang and Takane) by alternating least squares, with loadings in the criterion for mode A constructs and none for mode B; weights, loadings, paths, R2, total effects, reliability, and the FIT, AFIT, FIT_M, FIT_S, GFI and SRMR fit indices (as in the gesca package), with bootstrap SEs and percentile intervals. Matches cSEM's GSCA to 1e-8 on reflective models; with formative constructs it reaches a lower least squares criterion than cSEM's implementation (checked from random starts).
+- **Regression** (`pl_regression`, `pl_logistic`): OLS of each endogenous construct (construct = mean of its indicators, or its PLS score; unstandardized, mean-centered or standardized) with classic, HC0, HC3 or HC4 standard errors, standardized coefficients, ANOVA, R2 and adjusted R2, VIF, condition indices, Durbin-Watson and Breusch-Pagan tests, predictions and residuals; logistic regression of a binary construct with -2LL, AIC, BIC, Cox-Snell, Nagelkerke and McFadden R2, odds ratios, confusion matrix, accuracy, sensitivity, specificity, precision, AUC and a cutoff table. Checked against `lm`, `sandwich`, `lmtest`, `car`, `glm` and `pROC`.
+- **Path analysis and PROCESS** (`pl_process`): OLS path analysis of the drawn model with interaction terms as products, which covers Hayes' PROCESS models (1, 4, 6, 7, 8, 14, 15, 58 and others): direct, indirect and conditional (in)direct effects at the 16th/50th/84th percentiles or mean +/- 1 SD of each moderator, the index of moderated mediation, and percentile bootstrap intervals.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -53,6 +55,8 @@ Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indic
 ![CFA](docs/cfa.png)
 
 ![GSCA](docs/gsca.png)
+
+![PROCESS](docs/process.png)
 
 ## Quick start in R
 
@@ -90,6 +94,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/power.R` | Power analysis and minimum sample size |
 | `R/cbsem.R` | CB-SEM and CFA (lavaan) |
 | `R/gsca.R` | Generalized structured component analysis |
+| `R/regression.R` | Linear and logistic regression, path analysis and PROCESS |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
@@ -99,4 +104,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 3 continues with regression and PROCESS. PLSpredict for models with interaction terms is also still to come.
+Step 3 is complete; step 4 (drag-and-drop model editor and polish) is next. PLSpredict for models with interaction terms is also still to come.

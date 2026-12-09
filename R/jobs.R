@@ -12,14 +12,16 @@
 #'   (group, levels, nboot, nperm, seed, alpha, cores), `fimix` (K, nstart,
 #'   seed), `pos` (K, nstart, seed), `cta` and `copula` (nboot, alpha, seed),
 #'   `nca` (arguments of `pl_nca()`), `power` (arguments of `pl_power()`)
-#'   `cbsem` (arguments of `pl_cbsem()`) and `gsca` (arguments of `pl_gsca()`).
+#'   `cbsem` (arguments of `pl_cbsem()`), `gsca` (arguments of `pl_gsca()`),
+#'   `regression`, `logistic` and `process` (arguments of `pl_regression()`,
+#'   `pl_logistic()` and `pl_process()`).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   # Share of the progress bar for each heavy stage that will run
   heavy <- c(boot = !is.null(job$boot), predict = !is.null(job$predict), mga = !is.null(job$mga),
              fimix = !is.null(job$fimix), pos = !is.null(job$pos), cta = !is.null(job$cta),
              copula = !is.null(job$copula), nca = !is.null(job$nca),
-             cbsem = !is.null(job$cbsem), gsca = !is.null(job$gsca))
+             cbsem = !is.null(job$cbsem), gsca = !is.null(job$gsca), process = !is.null(job$process))
   share <- if (any(heavy)) 0.95 / sum(heavy) else 0
   at <- 0.05
   stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
@@ -94,6 +96,16 @@ pl_run_job <- function(job, progress = NULL) {
     gsca <- attempt(do.call(pl_gsca, c(list(job$spec, job$data, job$settings, progress = p), job$gsca)))
     if (!is.character(gsca)) gsca$scores <- NULL
   }
+  cs <- if (!is.null(job$boot_spec)) job$boot_spec else job$spec
+  regression <- if (!is.null(job$regression))
+    attempt(do.call(pl_regression, c(list(cs, job$data, job$settings, engine = job$engine), job$regression)))
+  logistic <- if (!is.null(job$logistic))
+    attempt(do.call(pl_logistic, c(list(cs, job$data, job$settings, engine = job$engine), job$logistic)))
+  process <- NULL
+  if (!is.null(job$process)) {
+    p <- stage("Path analysis (PROCESS)")
+    process <- attempt(do.call(pl_process, c(list(cs, job$data, job$settings, engine = job$engine, progress = p), job$process)))
+  }
   power <- NULL
   if (!is.null(job$power))
     power <- attempt(do.call(pl_power, c(list(job$spec, job$data, job$settings, engine = job$engine), job$power)))
@@ -111,7 +123,9 @@ pl_run_job <- function(job, progress = NULL) {
        fimix = val(fimix), fimix_error = err(fimix), pos = val(pos), pos_error = err(pos),
        cta = val(cta), cta_error = err(cta), copula = val(copula), copula_error = err(copula),
        nca = val(nca), nca_error = err(nca), power = val(power), power_error = err(power),
-       cbsem = val(cbsem), cbsem_error = err(cbsem), gsca = val(gsca), gsca_error = err(gsca))
+       cbsem = val(cbsem), cbsem_error = err(cbsem), gsca = val(gsca), gsca_error = err(gsca),
+       regression = val(regression), regression_error = err(regression), logistic = val(logistic),
+       logistic_error = err(logistic), process = val(process), process_error = err(process))
 }
 
 #' Start a calculation in a background R process
@@ -199,6 +213,9 @@ job_summary <- function(job) {
          if (!is.null(job$nca)) paste0(", NCA on ", job$nca$target) else "",
          if (!is.null(job$power)) ", power" else "",
          if (!is.null(job$gsca)) ", GSCA" else "",
+         if (!is.null(job$regression)) ", regression" else "",
+         if (!is.null(job$logistic)) paste0(", logistic regression of ", job$logistic$target) else "",
+         if (!is.null(job$process)) ", PROCESS" else "",
          if (!is.null(job$cbsem)) paste0(", ", if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " (", job$cbsem$estimator, ")") else "")
 }
 
