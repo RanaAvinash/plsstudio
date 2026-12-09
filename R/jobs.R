@@ -10,12 +10,13 @@
 #'   `pl_predict()` arguments: folds, reps, approach, seed, alternative)
 #'   and `ipma` (target, scale_min, scale_max, predecessors) and `mga`
 #'   (group, levels, nboot, nperm, seed, alpha, cores), `fimix` (K, nstart,
-#'   seed) and `pos` (K, nstart, seed).
+#'   seed), `pos` (K, nstart, seed), `cta` and `copula` (nboot, alpha, seed).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   # Share of the progress bar for each heavy stage that will run
   heavy <- c(boot = !is.null(job$boot), predict = !is.null(job$predict), mga = !is.null(job$mga),
-             fimix = !is.null(job$fimix), pos = !is.null(job$pos))
+             fimix = !is.null(job$fimix), pos = !is.null(job$pos), cta = !is.null(job$cta),
+             copula = !is.null(job$copula))
   share <- if (any(heavy)) 0.95 / sum(heavy) else 0
   at <- 0.05
   stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
@@ -59,6 +60,18 @@ pl_run_job <- function(job, progress = NULL) {
     p <- stage("PLS-POS")
     pos <- attempt(pl_pos(job$spec, job$data, job$settings, K = a$K, nstart = a$nstart, seed = a$seed, progress = p))
   }
+  cta <- NULL
+  if (!is.null(job$cta)) {
+    a <- job$cta
+    p <- stage("Confirmatory tetrad analysis")
+    cta <- attempt(pl_cta(job$spec, job$data, job$settings, nboot = a$nboot, alpha = a$alpha, seed = a$seed, progress = p))
+  }
+  copula <- NULL
+  if (!is.null(job$copula)) {
+    a <- job$copula
+    p <- stage("Gaussian copulas")
+    copula <- attempt(pl_copula(job$spec, job$data, job$settings, nboot = a$nboot, alpha = a$alpha, seed = a$seed, progress = p))
+  }
   ipma <- NULL
   if (!is.null(job$ipma)) {
     a <- job$ipma
@@ -70,7 +83,8 @@ pl_run_job <- function(job, progress = NULL) {
   prog(1, "Done")
   list(result = res, boot = boot, predict = val(pred), predict_error = err(pred),
        ipma = val(ipma), ipma_error = err(ipma), mga = val(mga), mga_error = err(mga),
-       fimix = val(fimix), fimix_error = err(fimix), pos = val(pos), pos_error = err(pos))
+       fimix = val(fimix), fimix_error = err(fimix), pos = val(pos), pos_error = err(pos),
+       cta = val(cta), cta_error = err(cta), copula = val(copula), copula_error = err(copula))
 }
 
 #' Start a calculation in a background R process
@@ -152,7 +166,9 @@ job_summary <- function(job) {
          if (!is.null(job$ipma)) paste0(", IPMA on ", job$ipma$target) else "",
          if (!is.null(job$mga)) paste0(", MGA by ", job$mga$group) else "",
          if (!is.null(job$fimix)) paste0(", FIMIX K = ", paste(range(job$fimix$K), collapse = "-")) else "",
-         if (!is.null(job$pos)) paste0(", POS K = ", job$pos$K) else "")
+         if (!is.null(job$pos)) paste0(", POS K = ", job$pos$K) else "",
+         if (!is.null(job$cta)) ", CTA" else "",
+         if (!is.null(job$copula)) ", Gaussian copulas" else "")
 }
 
 job_error_message <- function(e) {

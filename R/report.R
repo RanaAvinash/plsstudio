@@ -4,7 +4,7 @@
 #' that the results view, the Excel export and the HTML export all show.
 
 pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
-                             digits = 3) {
+                             cta = NULL, copula = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -145,6 +145,22 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = c("POS segments", "POS objective (sum of R2 over segments)", "POS starts"),
       value = c(pos$K, sprintf("%.3f", pos$objective), pos$nstart)))
+  }
+  if (!is.null(cta)) {
+    tables[["CTA: summary"]] <- cta$summary
+    d <- cta$details
+    tables[["CTA: tetrads"]] <- r(data.frame(construct = d$construct, tetrad = d$tetrad, original = d$original,
+      `bootstrap mean` = d$mean, sd = d$sd, t = d$t, p = d$p,
+      `CI low (Bonferroni)` = d$lower_adj, `CI up (Bonferroni)` = d$upper_adj,
+      `excludes zero` = ifelse(d$excludes_zero, "yes", "no"), check.names = FALSE))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = c("CTA subsamples", "CTA skipped (fewer than 4 indicators)"),
+      value = c(cta$nboot, if (length(cta$skipped)) paste(cta$skipped, collapse = ", ") else "none")))
+  }
+  if (!is.null(copula)) {
+    tables[["Gaussian copulas: normality"]] <- r(stats::setNames(copula$normality,
+      c("construct", "Shapiro-Wilk p", "Cramer-von Mises p", "skewness")))
+    tables[["Gaussian copulas: models"]] <- r(copula$results)
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = "Gaussian copula subsamples", value = copula$nboot))
   }
   if (!is.null(ipma)) {
     tables[["IPMA: constructs"]] <- r(data.frame(construct = ipma$constructs$construct,
