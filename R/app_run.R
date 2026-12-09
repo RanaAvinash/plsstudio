@@ -37,7 +37,18 @@ mod_run_ui <- function(id) {
     bslib::card(bslib::card_header("Tetrads and endogeneity"),
       shiny::checkboxInput(ns("cta"), "Confirmatory tetrad analysis (CTA-PLS)", FALSE),
       shiny::checkboxInput(ns("copula"), "Endogeneity test with Gaussian copulas", FALSE),
-      shiny::helpText("Both use the subsamples, significance level and seed from Bootstrapping. CTA tests constructs with four or more indicators."))),
+      shiny::helpText("Both use the subsamples, significance level and seed from Bootstrapping. CTA tests constructs with four or more indicators.")),
+    bslib::card(bslib::card_header("CB-SEM and CFA"),
+      shiny::checkboxInput(ns("cbsem"), "Run covariance-based SEM", FALSE),
+      shiny::radioButtons(ns("cb_model"), "Model", c("Structural model (CB-SEM)" = "sem", "Confirmatory factor analysis (CFA)" = "cfa")),
+      shiny::selectInput(ns("cb_estimator"), "Estimator", c("ML", "MLM", "MLMVS", "MLMV", "MLR", "GLS", "ULS", "DWLS", "WLS")),
+      shiny::selectInput(ns("cb_missing"), "Missing values", c("Casewise deletion" = "listwise",
+        "Full information ML (FIML)" = "fiml", "Mean replacement" = "mean")),
+      shiny::numericInput(ns("cb_iter"), "Maximum iterations", 1000, min = 10, step = 100),
+      shiny::checkboxInput(ns("cb_mean"), "Estimate mean structure", FALSE),
+      shiny::checkboxInput(ns("cb_formative"), "Estimate formative (mode B) constructs as reflective", FALSE),
+      shiny::checkboxInput(ns("cb_boot"), "Bootstrap standard errors (subsamples and seed from Bootstrapping)", FALSE),
+      shiny::helpText("Common factor model estimated with lavaan. Formative constructs and interaction terms need PLS-SEM."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -160,7 +171,8 @@ mod_run_server <- function(id, state, go_results) {
       state$fimix_error <- h$value$fimix_error
       state$pos <- h$value$pos
       state$pos_error <- h$value$pos_error
-      for (k in c("cta", "cta_error", "copula", "copula_error", "nca", "nca_error", "power", "power_error"))
+      for (k in c("cta", "cta_error", "copula", "copula_error", "nca", "nca_error", "power", "power_error",
+                  "cbsem", "cbsem_error"))
         state[[k]] <- h$value[[k]]
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
@@ -199,6 +211,11 @@ mod_run_server <- function(id, state, go_results) {
                   bottleneck = input$nca_bottleneck, alpha = as.numeric(input$alpha), seed = input$seed,
                   scale_min = if (fixed) input$ipma_min, scale_max = if (fixed) input$ipma_max)
            },
+           cbsem = if (isTRUE(input$cbsem)) list(cfa = identical(input$cb_model, "cfa"), estimator = input$cb_estimator,
+             missing = input$cb_missing, formative = if (isTRUE(input$cb_formative)) "reflective" else "stop",
+             meanstructure = isTRUE(input$cb_mean), max_iter = input$cb_iter,
+             se = if (isTRUE(input$cb_boot)) "bootstrap" else "standard", nboot = input$nboot,
+             alpha = as.numeric(input$alpha), seed = input$seed),
            power = if (isTRUE(input$power)) list(alpha = as.numeric(input$alpha), power = input$power_target,
                                                   pmin = if (isTRUE(is.finite(input$power_pmin))) input$power_pmin))
     }
@@ -302,7 +319,7 @@ mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
     tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga,
                                                                                 state$fimix, state$pos, state$cta, state$copula,
-                                                                                state$nca, state$power) })
+                                                                                state$nca, state$power, state$cbsem) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -322,7 +339,8 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$cta_error)) paste("CTA was not run:", state$cta_error),
                 if (!is.null(state$copula_error)) paste("The Gaussian copula test was not run:", state$copula_error),
                 if (!is.null(state$nca_error)) paste("NCA was not run:", state$nca_error),
-                if (!is.null(state$power_error)) paste("The power analysis was not run:", state$power_error))
+                if (!is.null(state$power_error)) paste("The power analysis was not run:", state$power_error),
+                if (!is.null(state$cbsem_error)) paste("CB-SEM was not run:", state$cbsem_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
