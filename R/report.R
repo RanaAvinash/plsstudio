@@ -5,7 +5,7 @@
 
 pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
                              cta = NULL, copula = NULL, nca = NULL, power = NULL, cbsem = NULL, gsca = NULL,
-                             regression = NULL, logistic = NULL, process = NULL, digits = 3) {
+                             regression = NULL, logistic = NULL, process = NULL, pca = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -242,6 +242,22 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     if (!is.null(process$index)) tables[["PROCESS: index of moderated mediation"]] <- r(ci2(process$index))
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = c("PROCESS data metric", "PROCESS bootstrap subsamples"),
       value = c(process$metric, process$nboot)))
+  }
+  if (!is.null(pca)) {
+    tables[["PCA: eigenvalues"]] <- r(stats::setNames(pca$eigenvalues, c("component", "eigenvalue", "% of variance",
+      "cumulative %", "parallel analysis (mean)", sprintf("parallel analysis (%g%%)", 100 * pca$quantile), "retained")))
+    tables[["PCA: loadings"]] <- r(pca$loadings)
+    if (!is.null(pca$rotated)) tables[[sprintf("PCA: rotated loadings (%s)", pca$rotation)]] <- r(pca$rotated)
+    tables[["PCA: explained variance"]] <- r(stats::setNames(pca$variance, c("component", "sum of squared loadings", "% of variance", "cumulative %")))
+    tables[["PCA: communalities"]] <- r(pca$communalities)
+    if (!is.null(pca$correlations)) tables[["PCA: component correlations"]] <- r(pca$correlations)
+    tables[["PCA: KMO and Bartlett"]] <- r(rbind(
+      data.frame(test = paste("KMO measure of sampling adequacy:", pca$kmo$variable), statistic = pca$kmo$msa, df = NA, p = NA),
+      data.frame(test = "Bartlett's test of sphericity", statistic = pca$bartlett$chi_square, df = pca$bartlett$df, p = pca$bartlett$p)))
+    if (!is.null(pca$scores)) tables[["PCA: component scores"]] <- r(cbind(case = seq_len(nrow(pca$scores)), pca$scores))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("PCA components retained", "PCA retention rule", "PCA rotation"),
+      value = c(pca$n_components, pca$retain, pca$rotation)))
   }
   if (!is.null(power)) {
     nice <- function(d, map) { names(d) <- ifelse(names(d) %in% names(map), map[names(d)], names(d)); d }

@@ -65,7 +65,20 @@ mod_run_ui <- function(id) {
       shiny::selectInput(ns("reg_se"), "Standard errors", c("Classic OLS" = "classic", "HC0" = "HC0", "HC3" = "HC3", "HC4" = "HC4")),
       shiny::selectInput(ns("reg_probe"), "Moderator values (PROCESS)", c("16th, 50th and 84th percentiles" = "percentiles",
         "Mean and +/- 1 SD" = "sd")),
-      shiny::helpText("Interaction terms become products of the variables. PROCESS uses the subsamples, significance level and seed from Bootstrapping."))),
+      shiny::helpText("Interaction terms become products of the variables. PROCESS uses the subsamples, significance level and seed from Bootstrapping.")),
+    bslib::card(bslib::card_header("Principal component analysis (PCA)"),
+      shiny::checkboxInput(ns("pca"), "Run PCA", FALSE),
+      shiny::selectInput(ns("pca_vars"), "Variables", c("Indicators in the model" = "model", "All numeric columns in the data" = "all")),
+      shiny::selectInput(ns("pca_retain"), "Number of components", c("Eigenvalue above 1 (Kaiser)" = "eigenvalue",
+        "Parallel analysis" = "parallel", "Fixed number" = "fixed")),
+      shiny::conditionalPanel(sprintf("input['%s'] == 'fixed'", ns("pca_retain")),
+        shiny::numericInput(ns("pca_n"), "Components", 2, min = 1, step = 1)),
+      shiny::selectInput(ns("pca_rotation"), "Rotation", c("Varimax" = "varimax", "None" = "none", "Quartimax" = "quartimax",
+        "Equamax" = "equamax", "Promax (oblique)" = "promax", "Oblimin (oblique)" = "oblimin")),
+      shiny::div(class = "d-flex gap-2",
+        shiny::numericInput(ns("pca_nsim"), "Parallel analysis data sets", 1000, min = 0, step = 100),
+        shiny::selectInput(ns("pca_q"), "Quantile", c("95%" = 0.95, "99%" = 0.99, "50% (mean-like)" = 0.5))),
+      shiny::helpText("PCA of the correlation matrix. Missing values follow the setting above; the seed comes from Bootstrapping."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -192,7 +205,7 @@ mod_run_server <- function(id, state, go_results) {
       state$pos_error <- h$value$pos_error
       for (k in c("cta", "cta_error", "copula", "copula_error", "nca", "nca_error", "power", "power_error",
                   "cbsem", "cbsem_error", "gsca", "gsca_error", "regression", "regression_error",
-                  "logistic", "logistic_error", "process", "process_error"))
+                  "logistic", "logistic_error", "process", "process_error", "pca", "pca_error"))
         state[[k]] <- h$value[[k]]
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
@@ -238,6 +251,13 @@ mod_run_server <- function(id, state, go_results) {
            process = if (isTRUE(input$process)) list(scores = input$reg_scores, metric = input$reg_metric,
              se_type = input$reg_se, probe = input$reg_probe, nboot = input$nboot, alpha = as.numeric(input$alpha),
              seed = input$seed),
+           pca = if (isTRUE(input$pca)) list(
+             variables = if (identical(input$pca_vars, "all")) {
+               d <- state$data; v <- names(d)[vapply(d, is.numeric, TRUE)]
+               v[vapply(d[v], function(x) stats::sd(x, na.rm = TRUE) > 0, TRUE)]
+             },
+             retain = input$pca_retain, n = input$pca_n, rotation = input$pca_rotation, nsim = input$pca_nsim,
+             quantile = as.numeric(input$pca_q), seed = input$seed),
            gsca = if (isTRUE(input$gsca)) list(nboot = if (isTRUE(input$gsca_boot)) input$nboot else 0,
              alpha = as.numeric(input$alpha), seed = input$seed, max_iter = input$gsca_iter),
            cbsem = if (isTRUE(input$cbsem)) list(cfa = identical(input$cb_model, "cfa"), estimator = input$cb_estimator,
@@ -339,6 +359,7 @@ mod_results_ui <- function(id) {
     shiny::uiOutput(ns("slopes_card")),
     shiny::uiOutput(ns("ipma_card")),
     shiny::uiOutput(ns("nca_card")),
+    shiny::uiOutput(ns("pca_card")),
     bslib::card(full_screen = TRUE, bslib::card_header("Model with estimates"),
                 visNetwork::visNetworkOutput(ns("diagram"), height = "640px"))
   )
@@ -350,7 +371,7 @@ mod_results_server <- function(id, state) {
                                                                                 state$fimix, state$pos, state$cta, state$copula,
                                                                                 state$nca, state$power, state$cbsem,
                                                                                 state$gsca, state$regression, state$logistic,
-                                                                                state$process) })
+                                                                                state$process, state$pca) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -375,7 +396,8 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$gsca_error)) paste("GSCA was not run:", state$gsca_error),
                 if (!is.null(state$regression_error)) paste("Regression was not run:", state$regression_error),
                 if (!is.null(state$logistic_error)) paste("Logistic regression was not run:", state$logistic_error),
-                if (!is.null(state$process_error)) paste("PROCESS was not run:", state$process_error))
+                if (!is.null(state$process_error)) paste("PROCESS was not run:", state$process_error),
+                if (!is.null(state$pca_error)) paste("PCA was not run:", state$pca_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
@@ -412,6 +434,11 @@ mod_results_server <- function(id, state) {
       shiny::req(state$nca, input$nca_cond %in% state$nca$conditions)
       pl_plot_nca(state$nca, input$nca_cond)
     })
+    output$pca_card <- shiny::renderUI({
+      shiny::req(state$pca, isTRUE(startsWith(input$table, "PCA")))
+      bslib::card(bslib::card_header("Scree plot"), shiny::plotOutput(session$ns("pca_plot"), height = "420px"))
+    })
+    output$pca_plot <- shiny::renderPlot({ shiny::req(state$pca); pl_plot_pca(state$pca) })
     output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); pl_plot_slopes(state$result$simple_slopes) })
     output$xlsx <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_report.xlsx"),

@@ -24,6 +24,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **GSCA** (`pl_gsca`): generalized structured component analysis (Hwang and Takane) by alternating least squares, with loadings in the criterion for mode A constructs and none for mode B; weights, loadings, paths, R2, total effects, reliability, and the FIT, AFIT, FIT_M, FIT_S, GFI and SRMR fit indices (as in the gesca package), with bootstrap SEs and percentile intervals. Matches cSEM's GSCA to 1e-8 on reflective models; with formative constructs it reaches a lower least squares criterion than cSEM's implementation (checked from random starts).
 - **Regression** (`pl_regression`, `pl_logistic`): OLS of each endogenous construct (construct = mean of its indicators, or its PLS score; unstandardized, mean-centered or standardized) with classic, HC0, HC3 or HC4 standard errors, standardized coefficients, ANOVA, R2 and adjusted R2, VIF, condition indices, Durbin-Watson and Breusch-Pagan tests, predictions and residuals; logistic regression of a binary construct with -2LL, AIC, BIC, Cox-Snell, Nagelkerke and McFadden R2, odds ratios, confusion matrix, accuracy, sensitivity, specificity, precision, AUC and a cutoff table. Checked against `lm`, `sandwich`, `lmtest`, `car`, `glm` and `pROC`.
 - **Path analysis and PROCESS** (`pl_process`): OLS path analysis of the drawn model with interaction terms as products, which covers Hayes' PROCESS models (1, 4, 6, 7, 8, 14, 15, 58 and others): direct, indirect and conditional (in)direct effects at the 16th/50th/84th percentiles or mean +/- 1 SD of each moderator, the index of moderated mediation, and percentile bootstrap intervals.
+- **PCA** (`pl_pca`): principal component analysis of the model's indicators or any numeric columns. Components are retained by eigenvalue above 1, parallel analysis (seeded, mean and 95% or 99% quantile) or a fixed number. Rotations are varimax, quartimax, equamax, promax and oblimin. Output covers eigenvalues and explained variance, unrotated and rotated loadings, communalities, component correlations, KMO and Bartlett's test, component scores and a scree plot. Loadings, rotations and scores equal `psych::principal`.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -61,6 +62,7 @@ Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indic
 ![GSCA](docs/gsca.png)
 
 ![PROCESS](docs/process.png)
+![PCA scree plot](docs/pca.png)
 
 ## Quick start in R
 
@@ -99,6 +101,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/cbsem.R` | CB-SEM and CFA (lavaan) |
 | `R/gsca.R` | Generalized structured component analysis |
 | `R/regression.R` | Linear and logistic regression, path analysis and PROCESS |
+| `R/pca.R` | Principal component analysis with parallel analysis and rotations |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 

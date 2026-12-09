@@ -26,6 +26,8 @@ Suggests:
     cSEM (>= 0.7.1),
     lavaan,
     NCA,
+    psych,
+    GPArotation,
     openxlsx,
     readxl,
     haven,
