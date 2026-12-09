@@ -236,19 +236,30 @@ spec_expand_interactions <- function(spec, items = list()) {
   s
 }
 
-# Product indicators for an interaction, as data columns named "x*y"
-interaction_indicators <- function(it, spec, X) {
+# Product indicators for an interaction, as data columns named "x*y".
+# Centring, scaling and the orthogonalising regressions come from `ref`
+# (the training cases when predicting new cases; by default X itself).
+interaction_indicators <- function(it, spec, X, ref = X) {
   ind_of <- function(n) spec$constructs[[match(n, spec_names(spec))]]$indicators
   a <- ind_of(it$iv); b <- ind_of(it$moderator)
   prod <- if (it$method == "orthogonal" || is.null(it$product)) "standardized" else it$product
-  sc <- function(v) switch(prod, standardized = (v - mean(v)) / stats::sd(v),
-                           mean_centered = v - mean(v), unstandardized = v)
-  out <- list()
-  for (i in a) for (j in b) out[[paste0(i, "*", j)]] <- sc(X[[i]]) * sc(X[[j]])
-  out <- as.data.frame(out, check.names = FALSE)
+  sc <- function(v, r) switch(prod, standardized = (v - mean(r)) / stats::sd(r),
+                              mean_centered = v - mean(r), unstandardized = v)
+  products <- function(D) {
+    out <- list()
+    for (i in a) for (j in b) out[[paste0(i, "*", j)]] <- sc(D[[i]], ref[[i]]) * sc(D[[j]], ref[[j]])
+    as.data.frame(out, check.names = FALSE)
+  }
+  out <- products(X)
   if (it$method == "orthogonal") {
-    Z <- cbind(1, as.matrix(X[c(a, b)]))
-    out[] <- lapply(out, function(y) as.numeric(stats::lm.fit(Z, y)$residuals))
+    Zr <- cbind(1, as.matrix(ref[c(a, b)]))
+    Zx <- cbind(1, as.matrix(X[c(a, b)]))
+    pr <- products(ref)
+    out[] <- lapply(names(out), function(k) {
+      beta <- stats::lm.fit(Zr, pr[[k]])$coefficients
+      beta[is.na(beta)] <- 0
+      as.numeric(out[[k]] - Zx %*% beta)
+    })
   }
   out
 }

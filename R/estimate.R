@@ -85,7 +85,7 @@ resolve_hocs <- function(spec, X, settings, engine) {
 fit_core_interactions <- function(spec, X, settings, engine, light = FALSE) {
   if (!length(spec$interactions)) {
     fit <- run_engine(spec, X, settings, engine)
-    return(list(res = pl_assess(spec, fit, light), fit = fit, spec = spec))
+    return(list(res = pl_assess(spec, fit, light), fit = fit, spec = spec, X = X))
   }
   meth <- vapply(spec$interactions, function(it) if (is.null(it$method)) "two_stage" else it$method, "")
   X2 <- X
@@ -128,7 +128,7 @@ fit_core_interactions <- function(spec, X, settings, engine, light = FALSE) {
   }
   eff <- structural_effects(res$paths, spec_names(s2))
   res[c("total_effects", "indirect", "total_indirect")] <- eff[c("total", "indirect", "total_indirect")]
-  list(res = res, fit = fit, spec = s2, stage1 = f1)
+  list(res = res, fit = fit, spec = s2, stage1 = f1, X = X2)
 }
 
 #' Simple slopes for each interaction term and outcome
