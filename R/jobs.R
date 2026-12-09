@@ -14,14 +14,14 @@
 #'   `nca` (arguments of `pl_nca()`), `power` (arguments of `pl_power()`)
 #'   `cbsem` (arguments of `pl_cbsem()`), `gsca` (arguments of `pl_gsca()`),
 #'   `regression`, `logistic` and `process` (arguments of `pl_regression()`,
-#'   `pl_logistic()` and `pl_process()`).
+#'   `pl_logistic()` and `pl_process()`), `pca` (arguments of `pl_pca()`).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   # Share of the progress bar for each heavy stage that will run
   heavy <- c(boot = !is.null(job$boot), predict = !is.null(job$predict), mga = !is.null(job$mga),
              fimix = !is.null(job$fimix), pos = !is.null(job$pos), cta = !is.null(job$cta),
              copula = !is.null(job$copula), nca = !is.null(job$nca),
-             cbsem = !is.null(job$cbsem), gsca = !is.null(job$gsca), process = !is.null(job$process))
+             cbsem = !is.null(job$cbsem), pca = !is.null(job$pca), gsca = !is.null(job$gsca), process = !is.null(job$process))
   share <- if (any(heavy)) 0.95 / sum(heavy) else 0
   at <- 0.05
   stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
@@ -106,6 +106,12 @@ pl_run_job <- function(job, progress = NULL) {
     p <- stage("Path analysis (PROCESS)")
     process <- attempt(do.call(pl_process, c(list(cs, job$data, job$settings, engine = job$engine, progress = p), job$process)))
   }
+  pca <- NULL
+  if (!is.null(job$pca)) {
+    p <- stage("Principal component analysis")
+    pca <- attempt(do.call(pl_pca, c(list(job$data, settings = job$settings, spec = job$spec), job$pca)))
+    p(1)
+  }
   power <- NULL
   if (!is.null(job$power))
     power <- attempt(do.call(pl_power, c(list(job$spec, job$data, job$settings, engine = job$engine), job$power)))
@@ -125,7 +131,8 @@ pl_run_job <- function(job, progress = NULL) {
        nca = val(nca), nca_error = err(nca), power = val(power), power_error = err(power),
        cbsem = val(cbsem), cbsem_error = err(cbsem), gsca = val(gsca), gsca_error = err(gsca),
        regression = val(regression), regression_error = err(regression), logistic = val(logistic),
-       logistic_error = err(logistic), process = val(process), process_error = err(process))
+       logistic_error = err(logistic), process = val(process), process_error = err(process),
+       pca = val(pca), pca_error = err(pca))
 }
 
 #' Start a calculation in a background R process
@@ -216,6 +223,7 @@ job_summary <- function(job) {
          if (!is.null(job$regression)) ", regression" else "",
          if (!is.null(job$logistic)) paste0(", logistic regression of ", job$logistic$target) else "",
          if (!is.null(job$process)) ", PROCESS" else "",
+         if (!is.null(job$pca)) paste0(", PCA (", job$pca$rotation, ")") else "",
          if (!is.null(job$cbsem)) paste0(", ", if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " (", job$cbsem$estimator, ")") else "")
 }
 
