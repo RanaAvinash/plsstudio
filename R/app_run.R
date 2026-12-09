@@ -53,7 +53,19 @@ mod_run_ui <- function(id) {
       shiny::checkboxInput(ns("gsca"), "Run generalized structured component analysis (GSCA)", FALSE),
       shiny::checkboxInput(ns("gsca_boot"), "Bootstrap inference (subsamples, significance level and seed from Bootstrapping)", TRUE),
       shiny::numericInput(ns("gsca_iter"), "Maximum iterations", 3000, min = 10, step = 100),
-      shiny::helpText("Mode A constructs get loadings in the criterion (reflective), mode B constructs do not (formative). Starting weights +1, stop criterion 1e-7."))),
+      shiny::helpText("Mode A constructs get loadings in the criterion (reflective), mode B constructs do not (formative). Starting weights +1, stop criterion 1e-7.")),
+    bslib::card(bslib::card_header("Regression and PROCESS"),
+      shiny::checkboxInput(ns("regression"), "Linear regression of each endogenous construct", FALSE),
+      shiny::checkboxInput(ns("process"), "Path analysis with indirect and conditional effects (PROCESS)", FALSE),
+      shiny::checkboxInput(ns("logistic"), "Logistic regression", FALSE),
+      shiny::selectInput(ns("logit_target"), "Binary outcome (logistic)", choices = NULL),
+      shiny::selectInput(ns("reg_scores"), "Variables", c("Mean of the indicators" = "mean", "PLS construct scores" = "pls")),
+      shiny::selectInput(ns("reg_metric"), "Data metric", c("Unstandardized" = "unstandardized",
+        "Mean-centered" = "mean_centered", "Standardized" = "standardized")),
+      shiny::selectInput(ns("reg_se"), "Standard errors", c("Classic OLS" = "classic", "HC0" = "HC0", "HC3" = "HC3", "HC4" = "HC4")),
+      shiny::selectInput(ns("reg_probe"), "Moderator values (PROCESS)", c("16th, 50th and 84th percentiles" = "percentiles",
+        "Mean and +/- 1 SD" = "sd")),
+      shiny::helpText("Interaction terms become products of the variables. PROCESS uses the subsamples, significance level and seed from Bootstrapping."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -137,6 +149,8 @@ mod_run_server <- function(id, state, go_results) {
       sel <- shiny::isolate(input$ipma_target)
       shiny::updateSelectInput(session, "ipma_target", choices = endo,
                                selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
+      sel <- shiny::isolate(input$logit_target)
+      shiny::updateSelectInput(session, "logit_target", choices = endo, selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
       sel <- shiny::isolate(input$nca_target)
       shiny::updateSelectInput(session, "nca_target", choices = endo,
                                selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
@@ -177,7 +191,8 @@ mod_run_server <- function(id, state, go_results) {
       state$pos <- h$value$pos
       state$pos_error <- h$value$pos_error
       for (k in c("cta", "cta_error", "copula", "copula_error", "nca", "nca_error", "power", "power_error",
-                  "cbsem", "cbsem_error", "gsca", "gsca_error"))
+                  "cbsem", "cbsem_error", "gsca", "gsca_error", "regression", "regression_error",
+                  "logistic", "logistic_error", "process", "process_error"))
         state[[k]] <- h$value[[k]]
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
@@ -216,6 +231,13 @@ mod_run_server <- function(id, state, go_results) {
                   bottleneck = input$nca_bottleneck, alpha = as.numeric(input$alpha), seed = input$seed,
                   scale_min = if (fixed) input$ipma_min, scale_max = if (fixed) input$ipma_max)
            },
+           regression = if (isTRUE(input$regression)) list(scores = input$reg_scores, metric = input$reg_metric,
+             se_type = input$reg_se, alpha = as.numeric(input$alpha)),
+           logistic = if (isTRUE(input$logistic)) list(target = input$logit_target, scores = input$reg_scores,
+             alpha = as.numeric(input$alpha)),
+           process = if (isTRUE(input$process)) list(scores = input$reg_scores, metric = input$reg_metric,
+             se_type = input$reg_se, probe = input$reg_probe, nboot = input$nboot, alpha = as.numeric(input$alpha),
+             seed = input$seed),
            gsca = if (isTRUE(input$gsca)) list(nboot = if (isTRUE(input$gsca_boot)) input$nboot else 0,
              alpha = as.numeric(input$alpha), seed = input$seed, max_iter = input$gsca_iter),
            cbsem = if (isTRUE(input$cbsem)) list(cfa = identical(input$cb_model, "cfa"), estimator = input$cb_estimator,
@@ -327,7 +349,8 @@ mod_results_server <- function(id, state) {
     tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga,
                                                                                 state$fimix, state$pos, state$cta, state$copula,
                                                                                 state$nca, state$power, state$cbsem,
-                                                                                state$gsca) })
+                                                                                state$gsca, state$regression, state$logistic,
+                                                                                state$process) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -349,7 +372,10 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$nca_error)) paste("NCA was not run:", state$nca_error),
                 if (!is.null(state$power_error)) paste("The power analysis was not run:", state$power_error),
                 if (!is.null(state$cbsem_error)) paste("CB-SEM was not run:", state$cbsem_error),
-                if (!is.null(state$gsca_error)) paste("GSCA was not run:", state$gsca_error))
+                if (!is.null(state$gsca_error)) paste("GSCA was not run:", state$gsca_error),
+                if (!is.null(state$regression_error)) paste("Regression was not run:", state$regression_error),
+                if (!is.null(state$logistic_error)) paste("Logistic regression was not run:", state$logistic_error),
+                if (!is.null(state$process_error)) paste("PROCESS was not run:", state$process_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)

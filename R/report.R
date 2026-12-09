@@ -5,7 +5,7 @@
 
 pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
                              cta = NULL, copula = NULL, nca = NULL, power = NULL, cbsem = NULL, gsca = NULL,
-                             digits = 3) {
+                             regression = NULL, logistic = NULL, process = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -215,6 +215,33 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[["GSCA: construct correlations"]] <- mat(gsca$latent_cor, "construct")
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = c("GSCA iterations", "GSCA bootstrap subsamples"), value = c(gsca$iterations, gsca$nboot)))
+  }
+  ci2 <- function(d) { names(d)[names(d) == "lower"] <- "CI low"; names(d)[names(d) == "upper"] <- "CI up"
+                       names(d)[names(d) == "boot_se"] <- "bootstrap SE"; d }
+  if (!is.null(regression)) {
+    tables[["Regression: summary"]] <- r(regression$summary)
+    tables[["Regression: coefficients"]] <- r(ci2(regression$coefficients))
+    tables[["Regression: ANOVA"]] <- r(regression$anova)
+    tables[["Regression: collinearity (VIF)"]] <- r(regression$collinearity)
+    tables[["Regression: condition indices"]] <- r(regression$condition)
+    tables[["Regression: predictions and residuals"]] <- r(regression$predictions)
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = c("Regression variables", "Regression data metric", "Regression standard errors"),
+      value = c(regression$scores, regression$metric, regression$se_type)))
+  }
+  if (!is.null(logistic)) {
+    tables[["Logistic: model fit"]] <- r(logistic$fit)
+    tables[["Logistic: coefficients"]] <- r(ci2(logistic$coefficients))
+    tables[["Logistic: confusion matrix"]] <- r(logistic$confusion)
+    tables[["Logistic: classification"]] <- r(logistic$classification)
+    tables[["Logistic: cutoffs"]] <- r(logistic$cutoffs)
+    tables[["Logistic: predictions"]] <- r(logistic$predictions)
+  }
+  if (!is.null(process)) {
+    tables[["PROCESS: equations"]] <- r(ci2(process$equations))
+    if (!is.null(process$effects)) tables[["PROCESS: direct and indirect effects"]] <- r(ci2(process$effects))
+    if (!is.null(process$index)) tables[["PROCESS: index of moderated mediation"]] <- r(ci2(process$index))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = c("PROCESS data metric", "PROCESS bootstrap subsamples"),
+      value = c(process$metric, process$nboot)))
   }
   if (!is.null(power)) {
     nice <- function(d, map) { names(d) <- ifelse(names(d) %in% names(map), map[names(d)], names(d)); d }
