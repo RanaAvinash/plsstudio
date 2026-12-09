@@ -143,14 +143,15 @@ pl_run_job <- function(job, progress = NULL) {
 pl_job_start <- function(job, label = NULL) {
   pfile <- tempfile("pathlab_progress_", fileext = ".txt")
   writeLines(c("0", "Starting"), pfile)
-  proc <- callr::r_bg(function(job, pfile) {
-    suppressMessages(loadNamespace("pathlab"))
+  proc <- callr::r_bg(function(job, pfile, loader, setup) {
+    loader(setup)
     pathlab::pl_run_job(job, progress = function(f, msg) {
       old <- tryCatch(readLines(pfile, warn = FALSE), error = function(e) c("0", ""))
       writeLines(c(format(f), if (is.null(msg)) old[2] else msg), paste0(pfile, ".tmp"))
       file.rename(paste0(pfile, ".tmp"), pfile)
     })
-  }, args = list(job = job, pfile = pfile), supervise = TRUE, package = FALSE)
+  }, args = list(job = job, pfile = pfile, loader = child_loader_fn(), setup = child_setup()),
+  supervise = TRUE, package = FALSE)
   structure(list(id = basename(tempfile("job")), label = if (is.null(label)) job$spec$name else label,
                  started = Sys.time(), finished = NULL, process = proc, progress_file = pfile,
                  status = "running", progress = 0, message = "Starting", value = NULL, error = NULL,
@@ -237,4 +238,42 @@ job_elapsed <- function(h) {
   end <- if (is.null(h$finished)) Sys.time() else h$finished
   secs <- as.numeric(difftime(end, h$started, units = "secs"))
   if (secs < 60) sprintf("%.0f s", secs) else sprintf("%d min %02d s", secs %/% 60, round(secs %% 60))
+}
+
+# Background processes and parallel workers are fresh R sessions, so they
+# must find pathlab themselves: in the same libraries as this session, or,
+# when this session runs pathlab from its source folder (devtools::load_all),
+# by loading that folder too.
+child_setup <- function() list(lib = .libPaths(), src = pathlab_source())
+
+pathlab_source <- function() {
+  p <- tryCatch(getNamespaceInfo("pathlab", "path"), error = function(e) NULL)
+  if (!is.null(p) && file.exists(file.path(p, "DESCRIPTION")) && dir.exists(file.path(p, "R")) &&
+      !dir.exists(file.path(p, "Meta"))) normalizePath(p) else NULL
+}
+
+child_loader <- function(setup) {
+  .libPaths(unique(c(setup$lib, .libPaths())))
+  if (!is.null(setup$src) && requireNamespace("pkgload", quietly = TRUE)) {
+    suppressMessages(pkgload::load_all(setup$src, quiet = TRUE, export_all = FALSE,
+                                       helpers = FALSE, attach_testthat = FALSE))
+  } else if (!suppressMessages(requireNamespace("pathlab", quietly = TRUE))) {
+    stop("The background R process cannot find the pathlab package (libraries searched: ",
+         paste(.libPaths(), collapse = "; "), "). Install it with ",
+         "remotes::install_local(\"pathlabpls\", dependencies = TRUE), restart R and start the app ",
+         "with pathlab::run_app().", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# The loader without the package namespace attached, so it can be sent to a
+# process that does not have pathlab yet
+child_loader_fn <- function() { f <- child_loader; environment(f) <- globalenv(); f }
+
+# PSOCK workers with pathlab loaded
+start_workers <- function(cores) {
+  cl <- parallel::makePSOCKcluster(cores)
+  ok <- tryCatch({ parallel::clusterCall(cl, child_loader_fn(), child_setup()); TRUE },
+                 error = function(e) { parallel::stopCluster(cl); stop(conditionMessage(e), call. = FALSE) })
+  cl
 }

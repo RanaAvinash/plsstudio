@@ -36,10 +36,9 @@ pl_bootstrap <- function(spec, data, settings = pl_settings(), nboot = 5000L,
   # Resample indices are drawn up front, so results do not depend on `cores`.
   cl <- NULL
   if (cores > 1) {
-    cl <- parallel::makePSOCKcluster(cores)
+    cl <- start_workers(cores)
     on.exit(parallel::stopCluster(cl), add = TRUE)
     parallel::clusterCall(cl, function(X, est) {
-      suppressMessages(loadNamespace("pathlab"))
       assign(".pl_boot_X", X, envir = globalenv()); assign(".pl_boot_est", est, envir = globalenv()); NULL
     }, X, est)
   }

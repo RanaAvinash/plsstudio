@@ -55,3 +55,14 @@ test_that("the app runs calculations in the background and shows the result", {
     expect_match(state$shown_label, "extended")
   })
 })
+
+test_that("background processes get this session's libraries and a self-contained loader", {
+  s <- pathlab:::child_setup()
+  expect_identical(s$lib, .libPaths())
+  f <- pathlab:::child_loader_fn()
+  expect_identical(environment(f), globalenv())
+  # under devtools::load_all/test_local the source folder is loaded instead
+  src <- pathlab:::pathlab_source()
+  if (!is.null(src)) expect_true(file.exists(file.path(src, "DESCRIPTION")))
+  expect_true(callr::r(function(f, s) f(s), list(f = f, s = s)))
+})
