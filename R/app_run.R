@@ -11,13 +11,20 @@ mod_run_ui <- function(id) {
       shiny::selectInput(ns("missing"), "Missing values", c("Mean replacement" = "mean", "Casewise deletion" = "casewise")),
       shiny::selectInput(ns("engine"), "Engine", c("Native" = "native", "seminr" = "seminr", "cSEM" = "cSEM")),
       shiny::checkboxInput(ns("consistent"), "Consistent PLS (PLSc) for mode A constructs", FALSE)),
-    bslib::card(bslib::card_header("Bootstrapping"),
+    shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
       shiny::selectInput(ns("ci"), "Confidence interval", c("Percentile" = "percentile", "Bias-corrected and accelerated (BCa)" = "bca")),
       shiny::selectInput(ns("alpha"), "Significance level", c("0.05" = 0.05, "0.01" = 0.01, "0.10" = 0.10)),
       shiny::numericInput(ns("seed"), "Random seed (fixed)", 123),
       shiny::numericInput(ns("cores"), "Parallel workers", max(1, parallel::detectCores() - 1), min = 1)),
+    bslib::card(bslib::card_header("PLSpredict and CVPAT"),
+      shiny::checkboxInput(ns("predict"), "Run PLSpredict and CVPAT", FALSE),
+      shiny::numericInput(ns("p_folds"), "Number of folds", 10, min = 2, step = 1),
+      shiny::numericInput(ns("p_reps"), "Number of repetitions", 10, min = 1, step = 1),
+      shiny::selectInput(ns("p_approach"), "Prediction approach", c("Earliest antecedents (EA)" = "EA", "Direct antecedents (DA)" = "DA")),
+      shiny::selectInput(ns("p_alt"), "CVPAT test", c("Two-sided" = "two.sided", "One-sided (PLS-SEM better)" = "greater")),
+      shiny::helpText("Uses the random seed from Bootstrapping. Not available for models with interaction terms, higher-order constructs or PLSc."))),
     shiny::div(bslib::card(bslib::card_header("Run"),
       shiny::uiOutput(ns("ready")),
       shiny::actionButton(ns("run"), "Calculate", class = "btn-primary btn-lg w-100"),
@@ -70,6 +77,8 @@ mod_run_server <- function(id, state, go_results) {
     show_job <- function(h) {
       state$result <- h$value$result
       state$boot <- h$value$boot
+      state$predict <- h$value$predict
+      state$predict_error <- h$value$predict_error
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
     }
@@ -84,7 +93,9 @@ mod_run_server <- function(id, state, go_results) {
                          missing_value = state$missing_value, consistent = isTRUE(input$consistent))
       boot <- if (isTRUE(input$boot)) list(nboot = input$nboot, ci = input$ci, alpha = as.numeric(input$alpha),
                                            seed = input$seed, cores = input$cores)
-      list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot)
+      pred <- if (isTRUE(input$predict)) list(folds = input$p_folds, reps = input$p_reps, approach = input$p_approach,
+                                              seed = input$seed, alternative = input$p_alt)
+      list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot, predict = pred)
     }
 
     shiny::observeEvent(input$run, {
@@ -182,7 +193,7 @@ mod_results_ui <- function(id) {
 
 mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
-    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot) })
+    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -193,7 +204,8 @@ mod_results_server <- function(id, state) {
       r <- state$result
       msgs <- c(if (!is.null(state$shown_label)) paste0("Showing: ", state$shown_label, "."),
                 if (!r$converged) "The algorithm did not converge. Raise the maximum iterations or check the model.",
-                r$consistent_note)
+                r$consistent_note,
+                if (!is.null(state$predict_error)) paste("PLSpredict was not run:", state$predict_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
@@ -204,7 +216,7 @@ mod_results_server <- function(id, state) {
                           options = list(pageLength = 50, dom = "ftip", scrollX = TRUE))
       num <- names(d)[vapply(d, is.numeric, TRUE)]
       if (length(num)) dt <- DT::formatRound(dt, num, 3)
-      if ("p" %in% names(d)) dt <- DT::formatStyle(dt, "p", fontWeight = DT::styleInterval(as.numeric(state$boot$alpha), c("bold", "normal")))
+      if ("p" %in% names(d)) dt <- DT::formatStyle(dt, "p", fontWeight = DT::styleInterval(if (is.null(state$boot)) 0.05 else as.numeric(state$boot$alpha), c("bold", "normal")))
       dt
     })
     output$diagram <- visNetwork::renderVisNetwork({ shiny::req(state$result); pl_diagram(state$result$spec, state$result) })
