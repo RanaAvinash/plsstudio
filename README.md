@@ -25,6 +25,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Regression** (`pl_regression`, `pl_logistic`): OLS of each endogenous construct (construct = mean of its indicators, or its PLS score; unstandardized, mean-centered or standardized) with classic, HC0, HC3 or HC4 standard errors, standardized coefficients, ANOVA, R2 and adjusted R2, VIF, condition indices, Durbin-Watson and Breusch-Pagan tests, predictions and residuals; logistic regression of a binary construct with -2LL, AIC, BIC, Cox-Snell, Nagelkerke and McFadden R2, odds ratios, confusion matrix, accuracy, sensitivity, specificity, precision, AUC and a cutoff table. Checked against `lm`, `sandwich`, `lmtest`, `car`, `glm` and `pROC`.
 - **Path analysis and PROCESS** (`pl_process`): OLS path analysis of the drawn model with interaction terms as products, which covers Hayes' PROCESS models (1, 4, 6, 7, 8, 14, 15, 58 and others): direct, indirect and conditional (in)direct effects at the 16th/50th/84th percentiles or mean +/- 1 SD of each moderator, the index of moderated mediation, and percentile bootstrap intervals.
 - **PCA** (`pl_pca`): principal component analysis of the model's indicators or any numeric columns. Components are retained by eigenvalue above 1, parallel analysis (seeded, mean and 95% or 99% quantile) or a fixed number. Rotations are varimax, quartimax, equamax, promax and oblimin. Output covers eigenvalues and explained variance, unrotated and rotated loadings, communalities, component correlations, KMO and Bartlett's test, component scores and a scree plot. Loadings, rotations and scores equal `psych::principal`.
+- **Projects** (`pl_project`, `pl_save_project`, `pl_read_project`): one `.plproj` file holds the data, its missing-value code and any number of models with their drawings. It's a zip of plain files (`project.json`, `data.csv`, `models/*.json`). Two sample projects ship with the app: corporate reputation (Hair et al., four models) and the ECSI mobile phone model (Tenenhaus et al.), from `pl_sample_project()`.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -35,13 +36,14 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 pathlab::run_app()
 ```
 
-Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indicator statistics), **Model** (a drag-and-drop canvas editor plus a form-based builder, a moderation panel, a higher-order panel, save and open models as JSON, example models), **Calculate** (algorithm and bootstrap settings, background runs with progress, cancel and a list of past runs) and **Results** (20 report sections, path diagram with estimates, Excel and HTML export).
+Four tabs: **Data** (projects: save, open and sample projects; CSV, Excel, SPSS or Stata import, missing-value code, indicator statistics), **Model** (a drag-and-drop canvas editor plus a form-based builder, a moderation panel, a higher-order panel, save and open models as JSON, example models), **Calculate** (algorithm and bootstrap settings, background runs with progress, cancel and a list of past runs) and **Results** (20 report sections, path diagram with estimates, Excel and HTML export).
 
 
 **Model editor.** Drag indicators from the list onto the canvas to create a construct (named from the indicators' common prefix), or onto a construct to add them. **Draw paths** then click a source and a target construct; cycles are refused. Drag a construct and its indicators move with it; positions are saved in the model JSON. Select items and press Delete to remove them, double-click a construct to rename it, change its mode or edit its indicators. **Undo**, **Redo**, **Auto layout** and **Fit** are in the toolbar. **Add note** puts a text note on the canvas (double-click to edit, drag to move). The edit dialog also sets a construct's colour from a colour-blind-safe palette. Positions, colours and notes are saved in the model JSON and never change the estimates. **SVG** and **PNG** export the diagram, both in the editor and in Results (with estimates); `pl_diagram_svg()` does the SVG export from R. The sidebar forms still work for everything, and higher-order constructs and interaction terms are added there.
 
 ![Model editor](docs/editor.png)
 ![SVG export with colours and a note](docs/diagram-svg.png)
+![ECSI sample project](docs/project-ecsi.png)
 ![Model builder](docs/model-builder.png)
 ![Bootstrap results](docs/results-bootstrap.png)
 ![Simple slopes](docs/simple-slopes.png)
@@ -102,6 +104,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/cbsem.R` | CB-SEM and CFA (lavaan) |
 | `R/gsca.R` | Generalized structured component analysis |
 | `R/regression.R` | Linear and logistic regression, path analysis and PROCESS |
+| `R/project.R` | Project files and sample projects |
 | `R/pca.R` | Principal component analysis with parallel analysis and rotations |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
@@ -112,4 +115,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. Project files, sample projects, side-by-side reports, themes and keyboard access are next. PLSpredict for models with interaction terms is also still to come.
+Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. So are project files and sample projects. Side-by-side reports, themes and keyboard access are next. PLSpredict for models with interaction terms is also still to come.
