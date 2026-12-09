@@ -114,7 +114,7 @@ mod_run_ui <- function(id) {
       shiny::helpText("F tests of each structural equation and the inverse square root method (Kock and Hadaya, 2018), at the significance level from Bootstrapping."))),
     shiny::div(bslib::card(bslib::card_header("Run"),
       shiny::uiOutput(ns("ready")),
-      shiny::actionButton(ns("run"), "Calculate", class = "btn-primary btn-lg w-100"),
+      shiny::actionButton(ns("run"), "Calculate", class = "btn-primary btn-lg w-100", title = "Calculate (Ctrl Enter)"),
       shiny::checkboxInput(ns("background"), "Run in the background (keep working while it runs)", TRUE),
       shiny::helpText("Defaults follow common PLS-SEM practice: path weighting, 3000 iterations, stop criterion 1e-7.")),
     bslib::card(bslib::card_header("Calculations"),
@@ -455,7 +455,7 @@ mod_results_server <- function(id, state) {
       if ("p" %in% names(d)) dt <- DT::formatStyle(dt, "p", fontWeight = DT::styleInterval(if (is.null(state$boot)) 0.05 else as.numeric(state$boot$alpha), c("bold", "normal")))
       dt
     })
-    output$diagram <- visNetwork::renderVisNetwork({ shiny::req(state$result); pl_diagram(state$result$spec, state$result) })
+    output$diagram <- visNetwork::renderVisNetwork({ shiny::req(state$result); state$theme; with_theme(state, pl_diagram(state$result$spec, state$result)) })
     output$slopes_card <- shiny::renderUI({
       shiny::req(state$result, !is.null(state$result$simple_slopes), input$table == "Simple slopes")
       bslib::card(bslib::card_header("Simple slope analysis"), shiny::plotOutput(session$ns("slopes"), height = "380px"))
@@ -466,7 +466,7 @@ mod_results_server <- function(id, state) {
     })
     output$ipma_plot <- shiny::renderPlot({
       shiny::req(state$ipma)
-      pl_plot_ipma(state$ipma, if (identical(input$table, "IPMA: indicators")) "indicators" else "constructs")
+      state$theme; with_theme(state, pl_plot_ipma(state$ipma, if (identical(input$table, "IPMA: indicators")) "indicators" else "constructs"))
     })
     output$nca_card <- shiny::renderUI({
       shiny::req(state$nca, isTRUE(startsWith(input$table, "NCA")))
@@ -476,17 +476,17 @@ mod_results_server <- function(id, state) {
     })
     output$nca_plot <- shiny::renderPlot({
       shiny::req(state$nca, input$nca_cond %in% state$nca$conditions)
-      pl_plot_nca(state$nca, input$nca_cond)
+      state$theme; with_theme(state, pl_plot_nca(state$nca, input$nca_cond))
     })
     output$pca_card <- shiny::renderUI({
       shiny::req(state$pca, isTRUE(startsWith(input$table, "PCA")))
       bslib::card(bslib::card_header("Scree plot"), shiny::plotOutput(session$ns("pca_plot"), height = "420px"))
     })
-    output$pca_plot <- shiny::renderPlot({ shiny::req(state$pca); pl_plot_pca(state$pca) })
-    output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); pl_plot_slopes(state$result$simple_slopes) })
+    output$pca_plot <- shiny::renderPlot({ shiny::req(state$pca); state$theme; with_theme(state, pl_plot_pca(state$pca)) })
+    output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); state$theme; with_theme(state, pl_plot_slopes(state$result$simple_slopes)) })
     output$svg <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_estimates.svg"),
-      content = function(file) pl_diagram_svg(state$result$spec, state$result, file = file))
+      content = function(file) with_theme(state, pl_diagram_svg(state$result$spec, state$result, file = file)))
     output$cmp_xlsx <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_comparison.xlsx"),
       content = function(file) pl_export_excel(c(list(Runs = data.frame(run = c("A", "B"),

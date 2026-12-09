@@ -125,6 +125,19 @@ window.plEditor = (function () {
     if (ev.key === 'Escape') setConnect(id, false);
     if (ev.key === 'Delete' || ev.key === 'Backspace') { remove(id, delName); ev.preventDefault(); }
   }
+  // ---- moving the selection with the keyboard ------------------------------
+  function nudge(id, inputName, dx, dy) {
+    var n = net(id); if (!n) return false;
+    var sel = n.getSelectedNodes().filter(movable);
+    if (!sel.length) return false;
+    var all = n.body.data.nodes.get({filter: function (x) { return sel.indexOf(x.id) >= 0 || sel.indexOf(x.owner) >= 0; }});
+    var pos = n.getPositions(all.map(function (x) { return x.id; })), out = {};
+    all.forEach(function (x) { n.moveNode(x.id, pos[x.id].x + dx, pos[x.id].y + dy); });
+    sel.forEach(function (c) { out[c] = {x: Math.round(pos[c].x + dx), y: Math.round(pos[c].y + dy)}; });
+    send(inputName, {positions: out});
+    return true;
+  }
+
   // ---- notes and export ---------------------------------------------------
   function addNote(id, inputName) {
     var n = net(id); if (!n) return;
@@ -142,5 +155,5 @@ window.plEditor = (function () {
   function fit(id) { var n = net(id); if (n) n.fit({animation: true}); }
 
   return {toggleConnect: toggleConnect, click: click, remove: remove, dragStart: dragStart, dragging: dragging,
-          dragEnd: dragEnd, chipClick: chipClick, chipDrag: chipDrag, over: over, drop: drop, key: key, fit: fit, addNote: addNote, png: png};
+          dragEnd: dragEnd, chipClick: chipClick, chipDrag: chipDrag, over: over, drop: drop, key: key, fit: fit, addNote: addNote, png: png, nudge: nudge};
 })();

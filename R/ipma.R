@@ -103,13 +103,14 @@ pl_plot_ipma <- function(ipma, level = c("constructs", "indicators")) {
   d <- ipma[[level]]
   lab <- if (level == "constructs") d$construct else d$indicator
   old <- graphics::par(mar = c(4.5, 4.5, 3, 1)); on.exit(graphics::par(old))
+  pc <- plot_colors()
   pad <- max(diff(range(d$importance)) * 0.15, 0.02)
   xr <- range(c(0, d$importance)) + c(-pad, pad)
   yr <- c(max(0, min(d$performance) - 10), min(100, max(d$performance) + 10))
-  graphics::plot(d$importance, d$performance, xlim = xr, ylim = yr, pch = 19, cex = 1.6, col = "#0f766e",
+  graphics::plot(d$importance, d$performance, xlim = xr, ylim = yr, pch = 19, cex = 1.6, col = pc$main,
                  xlab = "Importance (unstandardised total effect)", ylab = "Performance (0-100)",
                  main = sprintf("IPMA for %s (%s)", ipma$target, level), las = 1, bty = "l")
-  graphics::abline(v = mean(d$importance), h = mean(d$performance), col = "#cbd5e1", lty = 2)
-  graphics::text(d$importance, d$performance, lab, pos = 3, cex = 0.85, col = "#334155")
+  graphics::abline(v = mean(d$importance), h = mean(d$performance), col = pc$grid, lty = 2)
+  graphics::text(d$importance, d$performance, lab, pos = 3, cex = 0.85, col = pc$text)
   invisible(NULL)
 }
