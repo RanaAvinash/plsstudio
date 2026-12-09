@@ -189,24 +189,25 @@ pl_plot_nca <- function(nca, condition = nca$conditions[1]) {
   x <- nca$scores[[condition]]; y <- nca$scores[[nca$target]]
   th <- if (is.null(nca$theo)) c(range(x), range(y)) else nca$theo
   old <- graphics::par(mar = c(4.5, 4.5, 3, 1)); on.exit(graphics::par(old))
-  graphics::plot(x, y, xlim = th[1:2], ylim = th[3:4], pch = 19, cex = 0.8, col = "#0f766e80",
+  pc <- plot_colors()
+  graphics::plot(x, y, xlim = th[1:2], ylim = th[3:4], pch = 19, cex = 0.8, col = paste0(pc$main, "80"),
                  xlab = condition, ylab = nca$target, las = 1, bty = "l",
                  main = sprintf("NCA: %s necessary for %s?", condition, nca$target))
-  graphics::rect(th[1], th[3], th[2], th[4], border = "#cbd5e1", lty = 2)
+  graphics::rect(th[1], th[3], th[2], th[4], border = pc$grid, lty = 2)
   P <- nca$peers[[condition]]
   ce <- nca$effects$ceiling == "CE-FDH" & nca$effects$condition == condition
   cr <- nca$effects$ceiling == "CR-FDH" & nca$effects$condition == condition
   leg <- character(); col <- character()
   if (any(ce)) {
     sx <- c(rbind(P$x, P$x), th[2]); sy <- c(rbind(c(th[3], P$y[-nrow(P)]), P$y), P$y[nrow(P)])
-    graphics::lines(sx, sy, col = "#b45309", lwd = 2)
-    leg <- c(leg, sprintf("CE-FDH (d = %.3f)", nca$effects$effect_size[ce])); col <- c(col, "#b45309")
+    graphics::lines(sx, sy, col = pc$accent, lwd = 2)
+    leg <- c(leg, sprintf("CE-FDH (d = %.3f)", nca$effects$effect_size[ce])); col <- c(col, pc$accent)
   }
   if (any(cr) && !is.na(nca$effects$slope[cr])) {
     graphics::clip(th[1], th[2], th[3], th[4])
-    graphics::abline(nca$effects$intercept[cr], nca$effects$slope[cr], col = "#1d4ed8", lwd = 2, lty = 2)
+    graphics::abline(nca$effects$intercept[cr], nca$effects$slope[cr], col = pc$accent2, lwd = 2, lty = 2)
     u <- graphics::par("usr"); graphics::clip(u[1], u[2], u[3], u[4])
-    leg <- c(leg, sprintf("CR-FDH (d = %.3f)", nca$effects$effect_size[cr])); col <- c(col, "#1d4ed8")
+    leg <- c(leg, sprintf("CR-FDH (d = %.3f)", nca$effects$effect_size[cr])); col <- c(col, pc$accent2)
   }
   if (length(leg)) graphics::legend("topleft", leg, col = col, lwd = 2, lty = seq_along(leg), bty = "n", bg = "white", inset = 0.02)
   invisible(NULL)

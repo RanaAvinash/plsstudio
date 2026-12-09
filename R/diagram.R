@@ -132,18 +132,19 @@ diagram_graph <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) 
 diagram_palette <- function() {
   list(teal = c("#ccfbf1", "#0f766e"), amber = c("#fef3c7", "#b45309"), blue = c("#dbeafe", "#1d4ed8"),
        violet = c("#ede9fe", "#6d28d9"), rose = c("#ffe4e6", "#be123c"), green = c("#dcfce7", "#15803d"),
-       sky = c("#e0f2fe", "#0369a1"), slate = c("#e2e8f0", "#334155"), white = c("#ffffff", "#64748b"))
+       sky = c("#e0f2fe", "#0369a1"), slate = c("#e2e8f0", "#334155"), white = c("#ffffff", "#64748b"),
+       oi_blue = c("#cce3f0", "#0072B2"), oi_orange = c("#fbecc8", "#E69F00"), oi_vermillion = c("#f7dccb", "#D55E00"),
+       oi_purple = c("#f2e0ea", "#CC79A7"), oi_green = c("#cdeee3", "#009E73"), oi_sky = c("#dff0fa", "#56B4E9"))
 }
-
-diagram_group_colors <- list(`Mode A` = "teal", `Mode B` = "amber", `Higher-order` = "blue", Interaction = "violet")
 
 # explicit colours on every node, so the editor can change them in place
 diagram_colors <- function(nodes, style) {
   pal <- diagram_palette()
+  groups <- theme_diagram_groups(current_theme())
   key <- vapply(seq_len(nrow(nodes)), function(i) {
     st <- style[[nodes$id[i]]]$color
     if (!is.null(st) && st %in% names(pal)) st else {
-      g <- diagram_group_colors[[nodes$group[i]]]; if (is.null(g)) "" else g }
+      g <- groups[[nodes$group[i]]]; if (is.null(g)) "" else g }
   }, "")
   bg <- vapply(key, function(k) if (nzchar(k)) pal[[k]][1] else "", "", USE.NAMES = FALSE)
   bd <- vapply(key, function(k) if (nzchar(k)) pal[[k]][2] else "", "", USE.NAMES = FALSE)

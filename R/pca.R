@@ -112,20 +112,20 @@ print.pl_pca <- function(x, digits = 3, ...) {
 
 #' Scree plot with parallel analysis
 pl_plot_pca <- function(pca) {
-  e <- pca$eigenvalues
+  e <- pca$eigenvalues; pc <- plot_colors()
   old <- graphics::par(mar = c(4.5, 4.5, 3, 1)); on.exit(graphics::par(old))
   yl <- range(c(0, e$eigenvalue, e$parallel_quantile), na.rm = TRUE)
-  graphics::plot(e$component, e$eigenvalue, type = "b", pch = 19, col = "#0f766e", lwd = 2, ylim = yl,
+  graphics::plot(e$component, e$eigenvalue, type = "b", pch = 19, col = pc$main, lwd = 2, ylim = yl,
                  xlab = "Component", ylab = "Eigenvalue", las = 1, bty = "l", xaxt = "n",
                  main = sprintf("Scree plot (%d components retained)", pca$n_components))
   graphics::axis(1, at = e$component)
-  leg <- "Observed"; col <- "#0f766e"; lty <- 1
+  leg <- "Observed"; col <- pc$main; lty <- 1
   if (!all(is.na(e$parallel_quantile))) {
-    graphics::lines(e$component, e$parallel_quantile, type = "b", pch = 2, col = "#b45309", lwd = 2, lty = 2)
-    leg <- c(leg, sprintf("Parallel analysis (%g%% quantile)", 100 * pca$quantile)); col <- c(col, "#b45309"); lty <- c(lty, 2)
+    graphics::lines(e$component, e$parallel_quantile, type = "b", pch = 2, col = pc$accent, lwd = 2, lty = 2)
+    leg <- c(leg, sprintf("Parallel analysis (%g%% quantile)", 100 * pca$quantile)); col <- c(col, pc$accent); lty <- c(lty, 2)
   }
-  graphics::abline(h = 1, col = "#94a3b8", lty = 3)
-  graphics::abline(v = pca$n_components + 0.5, col = "#cbd5e1", lty = 2)
+  graphics::abline(h = 1, col = pc$neutral, lty = 3)
+  graphics::abline(v = pca$n_components + 0.5, col = pc$grid, lty = 2)
   graphics::legend("topright", leg, col = col, lwd = 2, lty = lty, bty = "n", inset = 0.02)
   invisible(NULL)
 }

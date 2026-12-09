@@ -375,13 +375,13 @@ pl_plot_slopes <- function(slopes) {
   groups <- split(slopes, paste(slopes$interaction, slopes$outcome))
   old <- graphics::par(mfrow = c(1, length(groups)), mar = c(4.5, 4.5, 3, 1))
   on.exit(graphics::par(old))
-  cols <- c("#b45309", "#475569", "#0f766e")
+  pc <- plot_colors(); cols <- c(pc$accent, pc$neutral, pc$main)
   for (g in groups) {
     x <- c(-2, 2)
     ylim <- range(sapply(seq_len(nrow(g)), function(i) g$intercept[i] + x * g$slope[i]))
     graphics::plot(NA, xlim = x, ylim = ylim, xlab = g$iv[1], ylab = g$outcome[1],
                    main = paste("Moderator:", g$moderator[1]), las = 1, bty = "l")
-    graphics::abline(h = 0, v = 0, col = "#e5e7eb")
+    graphics::abline(h = 0, v = 0, col = pc$grid)
     for (i in seq_len(nrow(g))) graphics::lines(x, g$intercept[i] + x * g$slope[i], col = cols[i], lwd = 2.5)
     graphics::legend("topleft", bty = "n", lwd = 2.5, col = cols,
                      legend = sprintf("%s at %+g SD (slope %.3f)", g$moderator, g$moderator_level_sd, g$slope))

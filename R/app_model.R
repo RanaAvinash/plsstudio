@@ -63,16 +63,16 @@ mod_model_ui <- function(id) {
         shiny::span("Path model"),
         shiny::div(class = "btn-group btn-group-sm", role = "group",
           shiny::tags$button(id = paste0(ns("diagram"), "_connect"), type = "button", class = "btn btn-outline-primary",
-                             onclick = sprintf("plEditor.toggleConnect('%s')", ns("diagram")), "Draw paths"),
+                             onclick = sprintf("plEditor.toggleConnect('%s')", ns("diagram")), title = "Draw paths (P)", "Draw paths"),
           shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
-                             onclick = sprintf("plEditor.remove('%s', '%s')", ns("diagram"), ns("del")), "Delete selected"),
-          shiny::actionButton(ns("undo"), "Undo", class = "btn-outline-secondary"),
-          shiny::actionButton(ns("redo"), "Redo", class = "btn-outline-secondary"),
+                             onclick = sprintf("plEditor.remove('%s', '%s')", ns("diagram"), ns("del")), title = "Delete selected (Delete)", "Delete selected"),
+          shiny::actionButton(ns("undo"), "Undo", class = "btn-outline-secondary", title = "Undo (Ctrl Z)"),
+          shiny::actionButton(ns("redo"), "Redo", class = "btn-outline-secondary", title = "Redo (Ctrl Y)"),
           shiny::actionButton(ns("autolayout"), "Auto layout", class = "btn-outline-secondary"),
           shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
-                             onclick = sprintf("plEditor.addNote('%s', '%s')", ns("diagram"), ns("add_note")), "Add note"),
+                             onclick = sprintf("plEditor.addNote('%s', '%s')", ns("diagram"), ns("add_note")), title = "Add a note (N)", "Add note"),
           shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
-                             onclick = sprintf("plEditor.fit('%s')", ns("diagram")), "Fit")),
+                             onclick = sprintf("plEditor.fit('%s')", ns("diagram")), title = "Fit the diagram (F)", "Fit")),
         shiny::div(class = "btn-group btn-group-sm", role = "group",
           shiny::downloadButton(ns("svg"), "SVG", class = "btn-outline-secondary btn-sm"),
           shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
@@ -514,7 +514,7 @@ mod_model_server <- function(id, state) {
                                 hocs = state$hocs, layout = state$layout, style = state$style, notes = state$notes), class = "pl_spec")
         s <- spec(); res <- state$result
         same <- inherits(s, "pl_spec") && !is.null(res) && identical(spec_structure_json(res$spec), spec_structure_json(s))
-        pl_diagram_svg(draft, if (same) res else NULL, file = file)
+        with_theme(state, pl_diagram_svg(draft, if (same) res else NULL, file = file))
       })
     output$m_save <- shiny::downloadHandler(
       filename = function() paste0(input$m_name, ".json"),
@@ -540,7 +540,8 @@ mod_model_server <- function(id, state) {
                               style = state$style, notes = state$notes), class = "pl_spec")
       s <- spec(); res <- state$result
       same <- inherits(s, "pl_spec") && !is.null(res) && identical(spec_structure_json(res$spec), spec_structure_json(s))
-      tryCatch(diagram_graph(draft, if (same) res else NULL), error = function(e) NULL)
+      state$theme
+      tryCatch(with_theme(state, diagram_graph(draft, if (same) res else NULL)), error = function(e) NULL)
     })
     shown <- new.env(); shown$nodes <- character(); shown$edges <- character()
     output$diagram <- visNetwork::renderVisNetwork({
