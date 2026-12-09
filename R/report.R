@@ -4,7 +4,7 @@
 #' that the results view, the Excel export and the HTML export all show.
 
 pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
-                             cta = NULL, copula = NULL, digits = 3) {
+                             cta = NULL, copula = NULL, nca = NULL, power = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -161,6 +161,33 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
       c("construct", "Shapiro-Wilk p", "Cramer-von Mises p", "skewness")))
     tables[["Gaussian copulas: models"]] <- r(copula$results)
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(item = "Gaussian copula subsamples", value = copula$nboot))
+  }
+  if (!is.null(nca)) {
+    e <- nca$effects
+    tables[["NCA: effect sizes"]] <- r(data.frame(condition = e$condition, ceiling = e$ceiling,
+      `effect size d` = e$effect_size, size = e$size, `ceiling zone` = e$ceiling_zone,
+      `ceiling accuracy (%)` = e$accuracy, slope = e$slope, intercept = e$intercept, p = e$p,
+      necessary = e$necessary, check.names = FALSE))
+    for (cl in names(nca$bottlenecks)) {
+      b <- nca$bottlenecks[[cl]]
+      tables[[paste0("NCA: bottlenecks (", cl, ")")]] <- data.frame(lapply(b, function(v) if (is.numeric(v)) round(v, digits) else v),
+                                                                     check.names = FALSE)
+    }
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("NCA outcome", "NCA scores", "NCA scope", "NCA permutations"),
+      value = c(nca$target, nca$scores_type, nca$scope, nca$nperm)))
+  }
+  if (!is.null(power)) {
+    nice <- function(d, map) { names(d) <- ifelse(names(d) %in% names(map), map[names(d)], names(d)); d }
+    fl <- stats::setNames(sprintf("N for %s f2 (%.2f)", names(power$f2), power$f2), paste0("n_", names(power$f2)))
+    tables[["Power: equations"]] <- r(nice(power$equations, c(fl, r2 = "R2", f2 = "f2 (model)",
+      n_required = "N required (model f2)", power = "power at N")))
+    if (!is.null(power$paths)) tables[["Power: paths"]] <- r(nice(power$paths, c(n_required_f2 = "N required (f2 test)",
+      n_required_isr = "N required (inverse square root)", power_f2 = "power (f2 test)", power_isr = "power (inverse square root)")))
+    if (!is.null(power$isr)) tables[["Power: inverse square root"]] <- r(nice(power$isr, c(pmin = "smallest path |beta|",
+      z_sum = "z(1-alpha) + z(power)", n_min = "minimum N", power_at_n = "power at N")))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("Power: significance level", "Power: target power"), value = c(power$alpha, power$power)))
   }
   if (!is.null(ipma)) {
     tables[["IPMA: constructs"]] <- r(data.frame(construct = ipma$constructs$construct,

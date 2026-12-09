@@ -18,6 +18,8 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Latent class segmentation** (`pl_fimix`, `pl_pos`): FIMIX-PLS for a range of segment numbers with lnL, AIC, AIC3, AIC4, BIC, CAIC, HQ, MDL5, EN, NFI and NEC, segment sizes, coefficients and R2; PLS-POS with segment-specific model estimates and segment membership. Both reproduce seminrExtras' `assess_fimix` and `assess_pos` exactly from the same seed.
 - **Confirmatory tetrad analysis** (`pl_cta`): CTA-PLS on the p(p-3)/2 non-redundant vanishing tetrads of each construct with four or more indicators, bootstrap SDs and Bonferroni-adjusted bias-corrected intervals. Tetrad values and bootstrap SDs match seminrExtras' `assess_cta` exactly from the same seed.
 - **Endogeneity with Gaussian copulas** (`pl_copula`): Park and Gupta copula terms for every combination of predictors of each endogenous construct, bootstrap inference, and Shapiro-Wilk and Cramer-von Mises normality checks of the predictors.
+- **Necessary condition analysis** (`pl_nca`, `pl_plot_nca`): NCA of the target's predecessors on rescaled 0-100 (IPMA), unstandardized or standardized construct scores; CE-FDH and CR-FDH ceilings, effect sizes d with Dul's benchmarks, ceiling accuracy, bottleneck tables (percentage of range, actual values or percentiles), empirical or theoretical scope, and the NCA permutation test. Ceilings and bottlenecks come from the NCA package; the permutation test is computed natively (about 10 times faster) and reproduces the NCA package's permutation draws and p-values exactly.
+- **Power and sample size** (`pl_power`): F-test power of each structural equation and of each predictor's f2 (as in G*Power, checked against `pwr`), minimum N for small, medium and large effects, and the inverse square root method (Kock and Hadaya, 2018).
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -43,6 +45,8 @@ Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indic
 ![FIMIX](docs/fimix.png)
 
 ![CTA](docs/cta.png)
+
+![NCA](docs/nca.png)
 
 ## Quick start in R
 
@@ -76,6 +80,8 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/segmentation.R` | FIMIX-PLS and PLS-POS |
 | `R/cta.R` | Confirmatory tetrad analysis |
 | `R/copula.R` | Gaussian copula endogeneity test |
+| `R/nca.R` | Necessary condition analysis |
+| `R/power.R` | Power analysis and minimum sample size |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
@@ -85,4 +91,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 3 continues with NCA and power analysis, then CB-SEM, GSCA, regression and PROCESS. PLSpredict for models with interaction terms is also still to come.
+Step 3 continues with CB-SEM, GSCA, regression and PROCESS. PLSpredict for models with interaction terms is also still to come.
