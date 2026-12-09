@@ -54,8 +54,9 @@ pl_bootstrap <- function(spec, data, settings = pl_settings(), nboot = 5000L,
     t(vapply(seq_along(orig), function(k) bca_interval(B[, k], orig[k], jack[, k], lo, hi), numeric(2)))
   }
   sd <- apply(B, 2, stats::sd)
-  tval <- orig / sd
-  key <- do.call(rbind, strsplit(names(orig), "|", fixed = TRUE))
+  tval <- ifelse(sd > 0, orig / sd, NA_real_)
+  key <- do.call(rbind, lapply(strsplit(paste0(names(orig), "|"), "|", fixed = TRUE),
+                               function(k) c(k, "", "")[1:3]))
   out <- data.frame(type = key[, 1], from = key[, 2], to = key[, 3],
                     original = unname(orig), mean = colMeans(B), sd = sd,
                     t = tval, p = 2 * stats::pt(abs(tval), df = nrow(B) - 1, lower.tail = FALSE),
@@ -76,11 +77,7 @@ boot_worker <- function(i) {
 boot_estimator <- function(spec, settings, engine, len) {
   force(spec); force(settings); force(engine); force(len)
   function(d) tryCatch({
-    fit <- switch(engine,
-                  native = engine_native(spec, d, settings),
-                  seminr = engine_seminr(spec, d, settings),
-                  cSEM = engine_csem(spec, d, settings))
-    flatten_estimates(pl_assess(spec, fit, light = TRUE))
+    flatten_estimates(fit_core(spec, d, settings, engine, light = TRUE)$res)
   }, error = function(e) rep(NA_real_, len))
 }
 
@@ -101,7 +98,9 @@ flatten_estimates <- function(res) {
     stats::setNames(res$paths$coef, paste("path", res$paths$from, res$paths$to, sep = "|")),
     stats::setNames(res$outer_weights$value, paste("weight", res$outer_weights$construct, res$outer_weights$indicator, sep = "|")),
     stats::setNames(res$outer_loadings$value, paste("loading", res$outer_loadings$construct, res$outer_loadings$indicator, sep = "|")),
-    stats::setNames(res$r2$r2, paste("r2", "", res$r2$construct, sep = "|")))
+    stats::setNames(res$r2$r2, paste("r2", "", res$r2$construct, sep = "|")),
+    stats::setNames(res$indirect$effect, paste("indirect", res$indirect$path, "", sep = "|")),
+    stats::setNames(res$total_indirect$effect, paste("total_indirect", res$total_indirect$from, res$total_indirect$to, sep = "|")))
   te <- res$total_effects
   nz <- which(abs(te) > 0, arr.ind = TRUE)
   v <- c(v, stats::setNames(te[nz], paste("total", rownames(te)[nz[, 1]], colnames(te)[nz[, 2]], sep = "|")))

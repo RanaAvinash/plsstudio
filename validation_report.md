@@ -1,8 +1,8 @@
 # Validation report
 
-Generated 2026-12-08 with pathlab 0.0.1. Data: corporate reputation (seminr `corp_rep_data`, n = 344, -99 = missing, mean replacement). Settings: path weighting, max 3000 iterations, stop criterion 1e-7.
+Generated 2026-12-09 with pathlab 0.1.0. Data: corporate reputation (seminr `corp_rep_data`, n = 344, -99 = missing, mean replacement). Settings: path weighting, max 3000 iterations, stop criterion 1e-7.
 
-**45 of 45 published values reproduced to 3 decimals by all engines.**
+**49 of 49 published values reproduced to 3 decimals by all engines.**
 
 | Model | Statistic | From | To | Published | native | seminr | cSEM | Match | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -51,3 +51,7 @@ Generated 2026-12-08 with pathlab 0.0.1. Data: corporate reputation (seminr `cor
 | extended | total_effect | ATTR | CUSL | 0.101 | 0.101 | 0.101 | 0.101 | yes | Hair et al. 2021 ch. 6 |
 | extended | total_effect | PERF | CUSL | 0.089 | 0.089 | 0.089 | 0.089 | yes | Hair et al. 2021 ch. 6 |
 | extended | vif_inner | QUAL | COMP | 3.487 | 3.487 | 3.487 | 3.487 | yes | Hair et al. 2021 ch. 6 |
+| extended | total_indirect | COMP | CUSL | 0.074 | 0.074 | 0.074 | 0.074 | yes | Hair et al. 2021 ch. 7 |
+| extended | total_indirect | LIKE | CUSL | 0.220 | 0.220 | 0.220 | 0.220 | yes | Hair et al. 2021 ch. 7 |
+| moderation | path | CUSA*SC | CUSL | -0.071 | -0.071 | -0.071 | -0.071 | yes | Hair et al. 2021 ch. 8 |
+| moderation | path | CUSA | CUSL | 0.467 | 0.467 | 0.467 | 0.467 | yes | Hair et al. 2021 ch. 8 |

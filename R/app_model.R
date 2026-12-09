@@ -19,11 +19,18 @@ mod_model_ui <- function(id) {
           shiny::selectInput(ns("p_to"), "To", choices = NULL, multiple = TRUE),
           shiny::actionButton(ns("p_add"), "Add paths", class = "btn-primary w-100"),
           shiny::uiOutput(ns("p_list"))),
+        bslib::accordion_panel("Moderation",
+          shiny::helpText("Adds an interaction term (two-stage approach) and its paths to the outcome."),
+          shiny::selectInput(ns("i_iv"), "Independent construct", choices = NULL),
+          shiny::selectInput(ns("i_mod"), "Moderator", choices = NULL),
+          shiny::selectInput(ns("i_out"), "Outcome", choices = NULL),
+          shiny::actionButton(ns("i_add"), "Add interaction term", class = "btn-primary w-100"),
+          shiny::uiOutput(ns("i_list"))),
         bslib::accordion_panel("Model file",
           shiny::textInput(ns("m_name"), "Model name", value = "model"),
           shiny::downloadButton(ns("m_save"), "Save model (.json)", class = "w-100 mb-2"),
           shiny::fileInput(ns("m_load"), NULL, accept = ".json", buttonLabel = "Open model"),
-          shiny::selectInput(ns("m_example"), "Example models", c("", "simple", "extended"), selectize = FALSE),
+          shiny::selectInput(ns("m_example"), "Example models", c("", "simple", "extended", "moderation"), selectize = FALSE),
           shiny::actionButton(ns("m_clear"), "Clear model", class = "btn-outline-danger w-100"))
       )
     ),
@@ -43,8 +50,11 @@ mod_model_server <- function(id, state) {
       cols <- if (is.null(d)) character() else names(d)[vapply(d, is.numeric, TRUE)]
       shiny::updateSelectizeInput(session, "c_ind", choices = setdiff(cols, used()), server = TRUE)
       nm <- vapply(state$constructs, `[[`, "", "name")
-      shiny::updateSelectInput(session, "p_from", choices = nm)
+      inm <- vapply(state$interactions, `[[`, "", "name")
+      shiny::updateSelectInput(session, "p_from", choices = c(nm, inm))
       shiny::updateSelectInput(session, "p_to", choices = nm)
+      for (id in c("i_iv", "i_mod", "i_out")) shiny::updateSelectInput(session, id, choices = nm,
+        selected = shiny::isolate(input[[id]]))
     })
     shiny::observeEvent(input$c_add, {
       nm <- trimws(if (is.null(input$c_name)) "" else input$c_name)
@@ -87,28 +97,60 @@ mod_model_server <- function(id, state) {
     shiny::observeEvent(input$c_del, {
       gone <- state$constructs[[input$c_del]]$name
       state$constructs <- state$constructs[-input$c_del]
-      state$paths <- Filter(function(p) !(gone %in% c(p$from, p$to)), state$paths)
+      gone_i <- Filter(function(it) gone %in% c(it$iv, it$moderator), state$interactions)
+      gone <- c(gone, vapply(gone_i, `[[`, "", "name"))
+      state$interactions <- Filter(function(it) !it$name %in% gone, state$interactions)
+      state$paths <- Filter(function(p) !(p$from %in% gone || p$to %in% gone), state$paths)
     })
     shiny::observeEvent(input$p_del, { state$paths <- state$paths[-input$p_del] })
-    shiny::observeEvent(input$m_clear, { state$constructs <- list(); state$paths <- list() })
+    shiny::observeEvent(input$i_add, {
+      iv <- input$i_iv; mo <- input$i_mod; out <- input$i_out
+      if (!isTRUE(nzchar(iv)) || !isTRUE(nzchar(mo)) || !isTRUE(nzchar(out))) return()
+      if (length(unique(c(iv, mo, out))) < 3)
+        return(shiny::showNotification("Pick three different constructs.", type = "warning"))
+      it <- pl_interaction(iv, mo)
+      if (it$name %in% vapply(state$interactions, `[[`, "", "name"))
+        return(shiny::showNotification("That interaction term already exists.", type = "warning"))
+      state$interactions <- c(state$interactions, list(it))
+      key <- function(l) vapply(l, function(p) paste(p$from, p$to), "")
+      new <- list(list(from = iv, to = out), list(from = mo, to = out), list(from = it$name, to = out))
+      state$paths <- c(state$paths, new[!key(new) %in% key(state$paths)])
+    })
+    output$i_list <- shiny::renderUI({
+      if (!length(state$interactions)) return(shiny::helpText("No interaction terms."))
+      shiny::tags$ul(class = "list-unstyled mt-3", lapply(seq_along(state$interactions), function(i) {
+        it <- state$interactions[[i]]
+        shiny::tags$li(class = "d-flex justify-content-between mb-1",
+          shiny::span(shiny::strong(it$name), " (two-stage)"),
+          shiny::actionLink(ns(paste0("i_del_", i)), "remove",
+                            onclick = sprintf("Shiny.setInputValue('%s', %d, {priority: 'event'})", ns("i_del"), i)))
+      }))
+    })
+    shiny::observeEvent(input$i_del, {
+      gone <- state$interactions[[input$i_del]]$name
+      state$interactions <- state$interactions[-input$i_del]
+      state$paths <- Filter(function(p) p$from != gone, state$paths)
+    })
+    shiny::observeEvent(input$m_clear, { state$constructs <- list(); state$paths <- list(); state$interactions <- list() })
     shiny::observeEvent(input$m_example, {
       shiny::req(nzchar(input$m_example))
       s <- pl_reference_models()[[input$m_example]]
-      state$constructs <- s$constructs; state$paths <- s$paths
+      state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions
       shiny::updateTextInput(session, "m_name", value = s$name)
     })
     shiny::observeEvent(input$m_load, {
       s <- tryCatch(pl_spec_from_json(paste(readLines(input$m_load$datapath, warn = FALSE), collapse = "\n")),
                     error = function(e) { shiny::showNotification(conditionMessage(e), type = "error"); NULL })
       if (!is.null(s)) {
-        state$constructs <- s$constructs; state$paths <- s$paths
+        state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions
         shiny::updateTextInput(session, "m_name", value = s$name)
       }
     })
     spec <- shiny::reactive({
       if (!length(state$constructs) || !length(state$paths)) return(NULL)
       tryCatch(pl_spec(state$constructs, state$paths,
-                       name = if (isTRUE(nzchar(input$m_name))) input$m_name else "model"),
+                       name = if (isTRUE(nzchar(input$m_name))) input$m_name else "model",
+                       interactions = state$interactions),
                error = function(e) structure(list(error = conditionMessage(e)), class = "pl_spec_error"))
     })
     shiny::observe({ s <- spec(); state$spec <- if (inherits(s, "pl_spec")) s else NULL })
@@ -123,8 +165,9 @@ mod_model_server <- function(id, state) {
         chk <- tryCatch({ if (!is.null(state$data)) pl_validate_spec(s, state$data); NULL },
                         error = function(e) conditionMessage(e))
         if (!is.null(chk)) shiny::div(class = "alert alert-warning py-2", chk)
-        else shiny::p(class = "text-success", sprintf("Model is ready: %d constructs, %d paths.",
-                                                      length(s$constructs), length(s$paths)))
+        else shiny::p(class = "text-success", sprintf("Model is ready: %d constructs, %d paths%s.",
+          length(s$constructs), length(s$paths),
+          if (length(s$interactions)) sprintf(", %d interaction term(s)", length(s$interactions)) else ""))
       }
     })
     output$diagram <- visNetwork::renderVisNetwork({

@@ -11,20 +11,110 @@ pl_estimate <- function(spec, data, settings = pl_settings(), engine = "seminr")
   X <- prepare_data(spec, data, settings)
   if (settings$consistent && engine == "native")
     stop("Consistent PLS is not in the native engine yet; use seminr or cSEM.")
-  fit <- switch(engine,
-                native = engine_native(spec, X, settings),
-                seminr = engine_seminr(spec, X, settings),
-                cSEM = engine_csem(spec, X, settings))
-  res <- pl_assess(spec, fit)
+  if (settings$consistent && length(spec$interactions))
+    stop("Consistent PLS with interaction terms is not supported yet.")
+  core <- fit_core(spec, X, settings, engine)
+  res <- core$res
+  fit <- core$fit
   res$engine <- fit$engine
   res$iterations <- fit$iterations
-  res$converged <- fit$converged
+  res$converged <- fit$converged && (is.null(core$stage1) || core$stage1$converged)
   res$settings <- settings
   res$n <- nrow(X)
   res$spec <- spec
+  res$spec_estimated <- core$spec
   res$native <- fit$native
+  if (length(spec$interactions)) {
+    res$stage1_iterations <- core$stage1$iterations
+    res$simple_slopes <- simple_slopes(spec, res$paths)
+  }
   if (settings$consistent) res <- pl_take_consistent(res, fit, spec)
   structure(res, class = "pl_result")
+}
+
+run_engine <- function(spec, X, settings, engine) {
+  switch(engine,
+         native = engine_native(spec, X, settings),
+         seminr = engine_seminr(spec, X, settings),
+         cSEM = engine_csem(spec, X, settings))
+}
+
+# Estimate, including the two-stage approach for interaction terms:
+# stage 1 estimates the main-effects model; each interaction term is the
+# product of the standardised stage-1 scores of its two constructs, and
+# enters stage 2 as a single-indicator construct.
+fit_core <- function(spec, X, settings, engine, light = FALSE) {
+  if (!length(spec$interactions)) {
+    fit <- run_engine(spec, X, settings, engine)
+    return(list(res = pl_assess(spec, fit, light), fit = fit, spec = spec))
+  }
+  s1 <- spec_main_effects(spec)
+  f1 <- run_engine(s1, X, settings, engine)
+  std <- function(v) (v - mean(v)) / stats::sd(v)
+  X2 <- X
+  for (it in spec$interactions)
+    X2[[it$name]] <- std(f1$scores[, it$iv]) * std(f1$scores[, it$moderator])
+  s2 <- spec_expand_interactions(spec)
+  fit <- run_engine(s2, X2, settings, engine)
+  res <- pl_assess(s2, fit, light)
+  # Report each interaction coefficient for the product of standardised
+  # scores itself (not re-standardised), as SEMinR and Hair et al. (2021)
+  # do, so that a simple slope is b_iv + b_interaction * m.
+  for (it in spec$interactions) {
+    i <- res$paths$from == it$name
+    res$paths$coef[i] <- res$paths$coef[i] / stats::sd(X2[[it$name]])
+  }
+  eff <- structural_effects(res$paths, spec_names(s2))
+  res[c("total_effects", "indirect", "total_indirect")] <- eff[c("total", "indirect", "total_indirect")]
+  list(res = res, fit = fit, spec = s2, stage1 = f1)
+}
+
+#' Simple slopes for each interaction term and outcome
+#'
+#' With standardised scores the slope of the independent variable at a
+#' moderator level m (in standard deviations) is b_iv + b_interaction * m.
+simple_slopes <- function(spec, paths, levels = c(-1, 0, 1)) {
+  coef <- function(f, t) paths$coef[paths$from == f & paths$to == t]
+  out <- list()
+  for (it in spec$interactions) for (t in paths$to[paths$from == it$name]) {
+    b <- coef(it$iv, t); g <- coef(it$name, t); m <- coef(it$moderator, t)
+    out[[length(out) + 1]] <- data.frame(interaction = it$name, iv = it$iv, moderator = it$moderator,
+                                         outcome = t, moderator_level_sd = levels,
+                                         intercept = m * levels, slope = b + g * levels)
+  }
+  if (length(out)) do.call(rbind, out) else NULL
+}
+
+# Total, specific indirect and total indirect effects from the path coefficients
+structural_effects <- function(paths, nm) {
+  B <- matrix(0, length(nm), length(nm), dimnames = list(nm, nm))
+  B[cbind(match(paths$from, nm), match(paths$to, nm))] <- paths$coef
+  total <- solve(diag(length(nm)) - B) - diag(length(nm))
+  dimnames(total) <- list(nm, nm)
+  indirect <- indirect_effects(paths)
+  total_indirect <- if (nrow(indirect)) stats::aggregate(effect ~ from + to, indirect, sum)
+    else indirect[c("from", "to", "effect")]
+  list(total = total, indirect = indirect, total_indirect = total_indirect)
+}
+
+#' Specific indirect effects: every directed path with one or more mediators
+indirect_effects <- function(paths) {
+  succ <- split(paths$to, paths$from)
+  coef <- function(f, t) paths$coef[paths$from == f & paths$to == t]
+  out <- list()
+  walk <- function(chain, prod) {
+    last <- chain[length(chain)]
+    for (nx in succ[[last]]) {
+      ch <- c(chain, nx); pr <- prod * coef(last, nx)
+      if (length(ch) >= 3) out[[length(out) + 1]] <<- data.frame(
+        path = paste(ch, collapse = " -> "), from = ch[1], to = nx, effect = pr)
+      walk(ch, pr)
+    }
+  }
+  for (start in unique(paths$from)) walk(start, 1)
+  if (!length(out)) return(data.frame(path = character(), from = character(), to = character(), effect = numeric()))
+  d <- do.call(rbind, out)
+  d[order(d$to, d$from, d$path), ]
 }
 
 pl_assess <- function(spec, fit, light = FALSE) {
@@ -65,14 +155,14 @@ pl_assess <- function(spec, fit, light = FALSE) {
       vif_inner$vif[i] <- 1 / (1 - r2fun(q, setdiff(p, q)))
     }
   }
-  B <- matrix(0, length(nm), length(nm), dimnames = list(nm, nm))
-  B[cbind(match(paths$from, nm), match(paths$to, nm))] <- paths$coef
-  total <- solve(diag(length(nm)) - B) - diag(length(nm))
-  dimnames(total) <- list(nm, nm)
+  eff <- structural_effects(paths, nm)
+  total <- eff$total; indirect <- eff$indirect; total_indirect <- eff$total_indirect
+  inter <- vapply(spec$constructs, function(k) isTRUE(k$interaction), TRUE)
 
   if (light) {
     return(list(outer_weights = weights, outer_loadings = loadings, paths = paths, r2 = r2,
-                total_effects = total, htmt = assess_htmt(nm, blocks, modes, S)))
+                total_effects = total, indirect = indirect, total_indirect = total_indirect,
+                htmt = assess_htmt(nm[!inter], blocks, modes, S)))
   }
   # Measurement model quality
   rel <- do.call(rbind, lapply(nm, function(j) {
@@ -90,7 +180,7 @@ pl_assess <- function(spec, fit, light = FALSE) {
     data.frame(construct = j, mode = modes[[j]], alpha = alpha, rho_a = rhoa,
                rho_c = rhoc, ave = mean(l^2))
   }))
-  htmt <- assess_htmt(nm, blocks, modes, S)
+  htmt <- assess_htmt(nm[!inter], blocks, modes, S)
   fl <- R; diag(fl) <- sqrt(rel$ave[match(nm, rel$construct)])
   vif_outer <- long(function(j) {
     b <- blocks[[j]]
@@ -100,7 +190,8 @@ pl_assess <- function(spec, fit, light = FALSE) {
 
   list(outer_weights = weights, outer_loadings = loadings, cross_loadings = cross,
        paths = paths, r2 = r2, f2 = f2, vif_inner = vif_inner, vif_outer = vif_outer,
-       total_effects = total, construct_cor = R, reliability = rel, htmt = htmt,
+       total_effects = total, indirect = indirect, total_indirect = total_indirect,
+       construct_cor = R, reliability = rel, htmt = htmt,
        fornell_larcker = fl, scores = Y)
 }
 

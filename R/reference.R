@@ -19,7 +19,10 @@ pl_reference_models <- function() {
   red <- function(k, items, global) pl_spec(list(
     B(k, items), A(paste0(k, "_G"), global)), list(pl_path(k, paste0(k, "_G"))),
     name = paste0("redundancy_", tolower(k)))
-  list(simple = simple, extended = extended,
+  moderation <- pl_spec(c(extended$constructs, list(A("SC", paste0("switch_", 1:4)))),
+    c(extended$paths, pl_path(c("SC", "CUSA*SC"), "CUSL")),
+    name = "moderation", interactions = pl_interaction("CUSA", "SC"))
+  list(simple = simple, extended = extended, moderation = moderation,
        redundancy_attr = red("ATTR", paste0("attr_", 1:3), "attr_global"),
        redundancy_csor = red("CSOR", paste0("csor_", 1:5), "csor_global"),
        redundancy_perf = red("PERF", paste0("perf_", 1:5), "perf_global"),
@@ -42,6 +45,8 @@ pl_stat <- function(res, statistic, from, to) {
     f2 = pick(res$f2, "f2", from = from, to = to),
     vif_inner = pick(res$vif_inner, "vif", from = from, to = to),
     total_effect = res$total_effects[from, to],
+    total_indirect = pick(res$total_indirect, "effect", from = from, to = to),
+    simple_slope = pick(res$simple_slopes, "slope", iv = from, moderator_level_sd = as.numeric(to)),
     stop("Unknown statistic: ", statistic))
 }
 
