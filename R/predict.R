@@ -32,14 +32,16 @@ pl_predict <- function(spec, data, settings = pl_settings(), folds = 10L, reps =
   set0 <- settings; set0$missing_value <- NA
   n <- nrow(X)
   if (folds < 2 || folds > n) stop("The number of folds must be between 2 and the number of cases.")
-  nm <- spec_names(spec)
-  E <- spec_edges(spec)
+  # Interaction terms become ordinary constructs of the expanded model
+  full <- fit_core(spec, X, set0, engine, light = TRUE)
+  s2 <- full$spec
+  nm <- spec_names(s2)
+  E <- spec_edges(s2)
   endo <- intersect(nm, unique(E$to))
   exo <- setdiff(nm, endo)
-  ind_of <- function(k) spec$constructs[[match(k, nm)]]$indicators
+  ind_of <- function(k) s2$constructs[[match(k, nm)]]$indicators
   endo_items <- unlist(lapply(endo, ind_of))
-  full <- run_engine(spec, X, set0, engine)
-  actual_star <- full$scores[, endo, drop = FALSE]
+  actual_star <- full$fit$scores[, endo, drop = FALSE]
 
   if (!is.null(seed)) set.seed(seed)
   arr <- function(k) array(NA_real_, c(n, k, reps))
@@ -95,19 +97,27 @@ pl_predict <- function(spec, data, settings = pl_settings(), folds = 10L, reps =
 
 # One fold: estimate on `train`, predict `test`
 predict_fold <- function(spec, X, train, test, settings, engine, approach, endo, exo, endo_items, ind_of) {
-  Xtr <- X[train, , drop = FALSE]
-  fit <- run_engine(spec, Xtr, settings, engine)
-  a <- pl_assess(spec, fit, light = TRUE)
-  nm <- spec_names(spec)
+  core <- fit_core(spec, X[train, , drop = FALSE], settings, engine, light = TRUE)
+  s2 <- core$spec
+  Xtr <- core$X
+  Xte <- predict_augment(spec, core, X[train, , drop = FALSE], X[test, , drop = FALSE])
+  # Paths for standardised construct scores. The reported coefficient of an
+  # interaction term is on the scale of the raw product (see
+  # fit_core_interactions), so it is not the one to multiply standardised
+  # scores by; SEMinR does that, which shrinks the interaction effect
+  # (option pathlab.predict_seminr_scaling reproduces it for testing).
+  a <- if (length(spec$interactions) && !isTRUE(getOption("pathlab.predict_seminr_scaling")))
+    pl_assess(s2, core$fit, light = TRUE) else core$res
+  nm <- spec_names(s2)
   all_items <- unlist(lapply(nm, ind_of))
   mu <- colMeans(Xtr[all_items]); s <- vapply(Xtr[all_items], stats::sd, 0)
-  Z <- sweep(sweep(as.matrix(X[test, all_items, drop = FALSE]), 2, mu), 2, s, "/")
+  Z <- sweep(sweep(as.matrix(Xte[all_items]), 2, mu), 2, s, "/")
   W <- matrix(0, length(all_items), length(nm), dimnames = list(all_items, nm))
   W[cbind(a$outer_weights$indicator, a$outer_weights$construct)] <- a$outer_weights$value
   scores <- Z %*% W
   B <- matrix(0, length(nm), length(nm), dimnames = list(nm, nm))
   B[cbind(a$paths$from, a$paths$to)] <- a$paths$coef
-  ord <- pl_topo_order(spec)
+  ord <- pl_topo_order(s2)
   pred <- scores
   if (approach == "EA") {
     pred[, endo] <- 0
@@ -119,12 +129,12 @@ predict_fold <- function(spec, X, train, test, settings, engine, approach, endo,
   L[cbind(a$outer_loadings$construct, a$outer_loadings$indicator)] <- a$outer_loadings$value
   items_std <- pred %*% L[, endo_items, drop = FALSE]
   items <- sweep(sweep(items_std, 2, s[endo_items], "*"), 2, mu[endo_items], "+")
-  # LM benchmark
+  # LM benchmark (interaction terms enter as their product columns)
   lm <- matrix(NA_real_, length(test), length(endo_items), dimnames = list(NULL, endo_items))
   for (k in endo) {
     preds <- if (approach == "EA") exo else nm[B[, k] != 0 | nm %in% a$paths$from[a$paths$to == k]]
     xi <- unlist(lapply(preds, ind_of))
-    Xd <- cbind(1, as.matrix(Xtr[xi])); Xt <- cbind(1, as.matrix(X[test, xi, drop = FALSE]))
+    Xd <- cbind(1, as.matrix(Xtr[xi])); Xt <- cbind(1, as.matrix(Xte[xi]))
     yk <- ind_of(k)
     beta <- qr.coef(qr(Xd), as.matrix(Xtr[yk]))
     beta[is.na(beta)] <- 0
@@ -133,8 +143,28 @@ predict_fold <- function(spec, X, train, test, settings, engine, approach, endo,
   list(items = items, lm = lm, lv = pred[, endo, drop = FALSE])
 }
 
+# Test cases with the interaction columns built from the training cases
+# only: stage-1 weights, means and SDs (two-stage), or the training means,
+# SDs and orthogonalising regressions (product indicator, orthogonal).
+predict_augment <- function(spec, core, Xtr, Xte) {
+  if (!length(spec$interactions)) return(Xte)
+  out <- Xte
+  if (!is.null(core$stage1)) {
+    w <- core$stage1$weights
+    items <- unique(unlist(lapply(w, names)))
+    Z <- sweep(sweep(as.matrix(Xte[items]), 2, colMeans(Xtr[items])), 2,
+               vapply(Xtr[items], stats::sd, 0), "/")
+    score <- function(k) drop(Z[, names(w[[k]]), drop = FALSE] %*% w[[k]])
+  }
+  for (it in spec$interactions) {
+    meth <- if (is.null(it$method)) "two_stage" else it$method
+    if (meth == "two_stage") out[[it$name]] <- score(it$iv) * score(it$moderator)
+    else { pi <- interaction_indicators(it, spec, Xte, ref = Xtr); out[names(pi)] <- pi }
+  }
+  out
+}
+
 check_predictable <- function(spec, settings) {
-  if (length(spec$interactions)) stop("PLSpredict for models with interaction terms is not supported yet.")
   if (length(spec$hocs)) stop("There is no published PLSpredict procedure for higher-order constructs.")
   if (isTRUE(settings$consistent)) stop("PLSpredict with consistent PLS is not supported yet.")
   invisible(TRUE)

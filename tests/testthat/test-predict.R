@@ -50,18 +50,17 @@ test_that("Q2predict uses the training-sample mean benchmark", {
 })
 
 test_that("unsupported models give a clear error, and reports include prediction tables", {
-  expect_error(pl_predict(moderation_model, corp, set99, reps = 1), "interaction")
   expect_error(pl_predict(hoc_model("disjoint_two_stage"), corp, set99, reps = 1), "higher-order")
   out <- pl_run_job(list(spec = models$simple, data = corp, settings = set99, engine = "native",
                          predict = list(folds = 5, reps = 1, approach = "EA", seed = 1, alternative = "two.sided")))
   tb <- pl_report_tables(out$result, NULL, out$predict)
   expect_true(all(c("PLSpredict: indicators", "PLSpredict: constructs", "CVPAT") %in% names(tb)))
   f <- tempfile(fileext = ".xlsx"); pl_export_excel(tb, f); expect_true(file.exists(f))
-  bad <- pl_run_job(list(spec = moderation_model, data = corp, settings = set99, engine = "native",
+  bad <- pl_run_job(list(spec = hoc_model("disjoint_two_stage"), data = corp, settings = set99, engine = "native",
                          predict = list(folds = 5, reps = 1, approach = "EA", seed = 1, alternative = "two.sided")))
   expect_s3_class(bad$result, "pl_result")
   expect_null(bad$predict)
-  expect_match(bad$predict_error, "interaction")
+  expect_match(bad$predict_error, "higher-order")
 })
 
 test_that("the app runs PLSpredict from the Calculate tab", {
