@@ -86,10 +86,9 @@ group_data <- function(spec, data, settings, group, levels = NULL) {
 map_estimates <- function(X, est, idx, cores = 1L, progress = NULL) {
   cl <- NULL
   if (cores > 1) {
-    cl <- parallel::makePSOCKcluster(cores)
+    cl <- start_workers(cores)
     on.exit(parallel::stopCluster(cl), add = TRUE)
     parallel::clusterCall(cl, function(X, est) {
-      suppressMessages(loadNamespace("pathlab"))
       assign(".pl_boot_X", X, envir = globalenv()); assign(".pl_boot_est", est, envir = globalenv()); NULL
     }, X, est)
   }
