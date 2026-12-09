@@ -38,9 +38,10 @@ pathlab::run_app()
 Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indicator statistics), **Model** (a drag-and-drop canvas editor plus a form-based builder, a moderation panel, a higher-order panel, save and open models as JSON, example models), **Calculate** (algorithm and bootstrap settings, background runs with progress, cancel and a list of past runs) and **Results** (20 report sections, path diagram with estimates, Excel and HTML export).
 
 
-**Model editor.** Drag indicators from the list onto the canvas to create a construct (named from the indicators' common prefix), or onto a construct to add them. **Draw paths** then click a source and a target construct; cycles are refused. Drag a construct and its indicators move with it; positions are saved in the model JSON. Select items and press Delete to remove them, double-click a construct to rename it, change its mode or edit its indicators. **Undo**, **Redo**, **Auto layout** and **Fit** are in the toolbar. The sidebar forms still work for everything, and higher-order constructs and interaction terms are added there.
+**Model editor.** Drag indicators from the list onto the canvas to create a construct (named from the indicators' common prefix), or onto a construct to add them. **Draw paths** then click a source and a target construct; cycles are refused. Drag a construct and its indicators move with it; positions are saved in the model JSON. Select items and press Delete to remove them, double-click a construct to rename it, change its mode or edit its indicators. **Undo**, **Redo**, **Auto layout** and **Fit** are in the toolbar. **Add note** puts a text note on the canvas (double-click to edit, drag to move). The edit dialog also sets a construct's colour from a colour-blind-safe palette. Positions, colours and notes are saved in the model JSON and never change the estimates. **SVG** and **PNG** export the diagram, both in the editor and in Results (with estimates); `pl_diagram_svg()` does the SVG export from R. The sidebar forms still work for everything, and higher-order constructs and interaction terms are added there.
 
 ![Model editor](docs/editor.png)
+![SVG export with colours and a note](docs/diagram-svg.png)
 ![Model builder](docs/model-builder.png)
 ![Bootstrap results](docs/results-bootstrap.png)
 ![Simple slopes](docs/simple-slopes.png)
@@ -111,4 +112,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 4 is under way: the drag-and-drop model editor is in; further polish (themes, keyboard shortcuts, report layout) is next. PLSpredict for models with interaction terms is also still to come.
+Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. Project files, sample projects, side-by-side reports, themes and keyboard access are next. PLSpredict for models with interaction terms is also still to come.

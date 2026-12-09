@@ -75,7 +75,12 @@ pl_hoc <- function(name, dimensions, type = c("reflective", "formative"),
 
 #' `layout` optionally fixes where constructs are drawn: a named list,
 #' one `list(x =, y =)` per construct name (set by the model editor).
-pl_spec <- function(constructs, paths, name = "model", interactions = list(), hocs = list(), layout = NULL) {
+#' `style` sets construct colours: a named list, one `list(color =)` per
+#' construct, with a colour name from `diagram_palette()`. `notes` are text
+#' notes on the canvas: a list of `list(id =, text =, x =, y =)`. Layout,
+#' style and notes only change the drawing, never the estimates.
+pl_spec <- function(constructs, paths, name = "model", interactions = list(), hocs = list(), layout = NULL,
+                    style = NULL, notes = NULL) {
   if (!is.null(constructs$name)) constructs <- list(constructs)
   # pl_path() returns a list of paths; allow a list of such lists
   flat <- list()
@@ -90,6 +95,8 @@ pl_spec <- function(constructs, paths, name = "model", interactions = list(), ho
                          interactions = unname(interactions), hocs = unname(hocs)),
                     class = "pl_spec")
   if (length(layout)) spec$layout <- layout
+  if (length(style)) spec$style <- style
+  if (length(notes)) spec$notes <- unname(notes)
   pl_validate_spec(spec)
   spec
 }
@@ -162,8 +169,11 @@ pl_topo_order <- function(spec) {
   out
 }
 
-# The model structure without the drawing layout (to compare models)
-spec_structure_json <- function(spec) { s <- unclass(spec); s$layout <- NULL; jsonlite::toJSON(s, auto_unbox = TRUE) }
+# The model structure without the drawing (layout, colours, notes), to compare models
+spec_structure_json <- function(spec) {
+  s <- unclass(spec); s$layout <- NULL; s$style <- NULL; s$notes <- NULL
+  jsonlite::toJSON(s, auto_unbox = TRUE)
+}
 
 pl_spec_to_json <- function(spec, pretty = TRUE) {
   jsonlite::toJSON(unclass(spec), auto_unbox = TRUE, pretty = pretty)
@@ -177,6 +187,9 @@ pl_spec_from_json <- function(json) {
   if (is.null(x$hocs)) x$hocs <- list()
   x$hocs <- lapply(x$hocs, function(h) { h$dimensions <- unlist(h$dimensions); h })
   if (!is.null(x$layout)) x$layout <- lapply(x$layout, function(p) list(x = as.numeric(p$x), y = as.numeric(p$y)))
+  if (!is.null(x$style)) x$style <- lapply(x$style, function(st) list(color = as.character(st$color)))
+  if (!is.null(x$notes)) x$notes <- lapply(x$notes, function(n) list(id = as.character(n$id), text = as.character(n$text),
+                                                                      x = as.numeric(n$x), y = as.numeric(n$y)))
   spec <- structure(x, class = "pl_spec")
   pl_validate_spec(spec)
   spec

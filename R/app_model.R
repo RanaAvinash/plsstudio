@@ -62,7 +62,14 @@ mod_model_ui <- function(id) {
           shiny::actionButton(ns("redo"), "Redo", class = "btn-outline-secondary"),
           shiny::actionButton(ns("autolayout"), "Auto layout", class = "btn-outline-secondary"),
           shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
-                             onclick = sprintf("plEditor.fit('%s')", ns("diagram")), "Fit"))),
+                             onclick = sprintf("plEditor.addNote('%s', '%s')", ns("diagram"), ns("add_note")), "Add note"),
+          shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
+                             onclick = sprintf("plEditor.fit('%s')", ns("diagram")), "Fit")),
+        shiny::div(class = "btn-group btn-group-sm", role = "group",
+          shiny::downloadButton(ns("svg"), "SVG", class = "btn-outline-secondary btn-sm"),
+          shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
+                             onclick = sprintf("plEditor.png('%s', document.getElementById('%s').value || 'model')", ns("diagram"), ns("m_name")),
+                             shiny::icon("download"), "PNG"))),
       shiny::uiOutput(ns("status")),
       shiny::div(id = paste0(ns("diagram"), "_hint"), class = "small text-muted mb-1",
                  "Drag indicators onto the canvas to create a construct, or onto a construct to add them. Double-click a construct to edit it."),
@@ -105,9 +112,9 @@ mod_model_server <- function(id, state) {
     # ---- undo / redo: snapshots of the model taken before each change
     hist <- new.env(); hist$undo <- list(); hist$redo <- list()
     snap <- function() shiny::isolate(list(constructs = state$constructs, paths = state$paths, interactions = state$interactions,
-                                           hocs = state$hocs, layout = state$layout))
+                                           hocs = state$hocs, layout = state$layout, style = state$style, notes = state$notes))
     restore <- function(x) { state$constructs <- x$constructs; state$paths <- x$paths; state$interactions <- x$interactions
-                             state$hocs <- x$hocs; state$layout <- x$layout }
+                             state$hocs <- x$hocs; state$layout <- x$layout; state$style <- x$style; state$notes <- x$notes }
     commit <- function() { hist$undo <- c(utils::tail(hist$undo, 99), list(snap())); hist$redo <- list() }
     shiny::observeEvent(input$undo, {
       if (!length(hist$undo)) return()
@@ -132,6 +139,7 @@ mod_model_server <- function(id, state) {
       state$interactions <- Filter(function(it) !it$name %in% gone, state$interactions)
       state$paths <- Filter(function(p) !(p$from %in% gone || p$to %in% gone), state$paths)
       state$layout <- state$layout[setdiff(names(state$layout), gone)]
+      state$style <- state$style[setdiff(names(state$style), gone)]
     }
     remove_indicators <- function(items) {
       ks <- state$constructs
@@ -153,7 +161,9 @@ mod_model_server <- function(id, state) {
       commit()
       items <- c(sub("^i:", "", nodes[startsWith(nodes, "i:")]), sub("^m:", "", edges[startsWith(edges, "m:")]))
       if (length(items)) remove_indicators(items)
-      cons <- nodes[!startsWith(nodes, "i:")]
+      nts <- sub("^n:", "", nodes[startsWith(nodes, "n:")])
+      if (length(nts)) state$notes <- Filter(function(n) !n$id %in% nts, state$notes)
+      cons <- nodes[!startsWith(nodes, "i:") & !startsWith(nodes, "n:")]
       if (length(cons)) remove_constructs(cons)
       pe <- sub("^e:", "", edges[startsWith(edges, "e:")])
       if (length(pe)) state$paths <- Filter(function(p) !paste0(p$from, "|", p$to) %in% pe, state$paths)
@@ -161,6 +171,7 @@ mod_model_server <- function(id, state) {
     # ---- drawing paths on the canvas
     shiny::observeEvent(input$link, {
       from <- input$link$from; to <- input$link$to
+      if (startsWith(from, "n:") || startsWith(to, "n:") || from == to) return()
       inm <- vapply(state$interactions, `[[`, "", "name")
       locs <- unlist(lapply(state$hocs, `[[`, "dimensions"))
       if (to %in% inm) return(shiny::showNotification("Interaction terms only take outgoing paths.", type = "warning"))
@@ -179,9 +190,14 @@ mod_model_server <- function(id, state) {
       pos <- input$moved$positions
       if (!length(pos)) return()
       commit()
-      lay <- state$layout
-      for (k in names(pos)) lay[[k]] <- list(x = as.numeric(pos[[k]]$x), y = as.numeric(pos[[k]]$y))
-      state$layout <- lay
+      lay <- state$layout; nts <- state$notes
+      for (k in names(pos)) {
+        if (startsWith(k, "n:")) {
+          j <- which(vapply(nts, function(n) paste0("n:", n$id), "") == k)
+          if (length(j)) { nts[[j]]$x <- as.numeric(pos[[k]]$x); nts[[j]]$y <- as.numeric(pos[[k]]$y) }
+        } else lay[[k]] <- list(x = as.numeric(pos[[k]]$x), y = as.numeric(pos[[k]]$y))
+      }
+      state$layout <- lay; state$notes <- nts
     })
     # ---- dropping indicators
     output$chips <- shiny::renderUI({
@@ -217,6 +233,17 @@ mod_model_server <- function(id, state) {
     # ---- editing a construct (double-click)
     shiny::observeEvent(input$dbl, {
       node <- input$dbl$node
+      if (!is.null(node) && startsWith(node, "n:")) {
+        n <- Filter(function(n) paste0("n:", n$id) == node, state$notes)
+        if (!length(n)) return()
+        hist$note <- n[[1]]$id
+        return(shiny::showModal(shiny::modalDialog(title = "Edit note", easyClose = TRUE,
+          shiny::textAreaInput(ns("n_text"), NULL, n[[1]]$text, rows = 4, width = "100%"),
+          footer = shiny::tagList(
+            shiny::actionButton(ns("n_delete"), "Delete note", class = "btn-outline-danger me-auto"),
+            shiny::modalButton("Cancel"),
+            shiny::actionButton(ns("n_save"), "Save", class = "btn-primary")))))
+      }
       nm <- vapply(state$constructs, `[[`, "", "name")
       if (is.null(node) || !node %in% nm) {
         if (!is.null(node) && !startsWith(node, "i:"))
@@ -232,11 +259,27 @@ mod_model_server <- function(id, state) {
         shiny::radioButtons(ns("e_mode"), "Measurement", inline = TRUE, selected = k$mode,
                             c("Mode A (reflective)" = "A", "Mode B (formative)" = "B")),
         shiny::selectizeInput(ns("e_ind"), "Indicators", choices = choices, selected = k$indicators, multiple = TRUE),
+        shiny::selectInput(ns("e_color"), "Colour", c("Default" = "", stats::setNames(names(diagram_palette()),
+          tools::toTitleCase(names(diagram_palette())))), selected = if (is.null(state$style[[k$name]])) "" else state$style[[k$name]]$color),
         footer = shiny::tagList(
           shiny::actionButton(ns("e_delete"), "Delete construct", class = "btn-outline-danger me-auto"),
           shiny::modalButton("Cancel"),
           shiny::actionButton(ns("e_save"), "Save", class = "btn-primary"))))
       hist$editing <- k$name
+    })
+    shiny::observeEvent(input$n_save, {
+      commit()
+      state$notes <- lapply(state$notes, function(n) { if (identical(n$id, hist$note)) n$text <- input$n_text; n })
+      shiny::removeModal()
+    })
+    shiny::observeEvent(input$n_delete, {
+      commit(); state$notes <- Filter(function(n) !identical(n$id, hist$note), state$notes); shiny::removeModal()
+    })
+    shiny::observeEvent(input$add_note, {
+      commit()
+      id <- as.character(max(c(0, suppressWarnings(as.integer(vapply(state$notes, `[[`, "", "id")))), na.rm = TRUE) + 1)
+      state$notes <- c(state$notes, list(list(id = id, text = "Note", x = round(as.numeric(input$add_note$x)),
+                                              y = round(as.numeric(input$add_note$y)))))
     })
     shiny::observeEvent(input$e_delete, { commit(); remove_constructs(hist$editing); shiny::removeModal() })
     shiny::observeEvent(input$e_save, {
@@ -250,6 +293,9 @@ mod_model_server <- function(id, state) {
       ks <- state$constructs; i <- match(old, vapply(ks, `[[`, "", "name"))
       ks[[i]]$name <- new; ks[[i]]$mode <- input$e_mode; ks[[i]]$indicators <- input$e_ind
       state$constructs <- ks
+      sty <- state$style; sty[[old]] <- NULL
+      if (isTRUE(nzchar(input$e_color))) sty[[new]] <- list(color = input$e_color)
+      state$style <- sty
       if (new != old) {
         ren <- function(x) ifelse(x == old, new, x)
         its <- state$interactions; old_i <- vapply(its, `[[`, "", "name")
@@ -394,6 +440,7 @@ mod_model_server <- function(id, state) {
     shiny::observeEvent(input$m_clear, {
       commit()
       state$constructs <- list(); state$paths <- list(); state$interactions <- list(); state$hocs <- list(); state$layout <- list()
+      state$style <- list(); state$notes <- list()
       redraw(redraw() + 1)
     })
     shiny::observeEvent(input$m_example, {
@@ -402,6 +449,7 @@ mod_model_server <- function(id, state) {
       commit()
       state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions; state$hocs <- s$hocs
       state$layout <- if (is.null(s$layout)) list() else s$layout
+      state$style <- list(); state$notes <- list()
       redraw(redraw() + 1)
       shiny::updateTextInput(session, "m_name", value = s$name)
     })
@@ -412,6 +460,8 @@ mod_model_server <- function(id, state) {
         commit()
         state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions; state$hocs <- s$hocs
         state$layout <- if (is.null(s$layout)) list() else s$layout
+        state$style <- if (is.null(s$style)) list() else s$style
+        state$notes <- if (is.null(s$notes)) list() else s$notes
         redraw(redraw() + 1)
         shiny::updateTextInput(session, "m_name", value = s$name)
       }
@@ -420,10 +470,20 @@ mod_model_server <- function(id, state) {
       if (!length(state$constructs) || !length(state$paths)) return(NULL)
       tryCatch(pl_spec(state$constructs, state$paths,
                        name = if (isTRUE(nzchar(input$m_name))) input$m_name else "model",
-                       interactions = state$interactions, hocs = state$hocs, layout = state$layout),
+                       interactions = state$interactions, hocs = state$hocs, layout = state$layout,
+                       style = state$style, notes = state$notes),
                error = function(e) structure(list(error = conditionMessage(e)), class = "pl_spec_error"))
     })
     shiny::observe({ s <- spec(); state$spec <- if (inherits(s, "pl_spec")) s else NULL })
+    output$svg <- shiny::downloadHandler(
+      filename = function() paste0(if (isTRUE(nzchar(input$m_name))) input$m_name else "model", ".svg"),
+      content = function(file) {
+        draft <- structure(list(name = "draft", constructs = state$constructs, paths = state$paths, interactions = state$interactions,
+                                hocs = state$hocs, layout = state$layout, style = state$style, notes = state$notes), class = "pl_spec")
+        s <- spec(); res <- state$result
+        same <- inherits(s, "pl_spec") && !is.null(res) && identical(spec_structure_json(res$spec), spec_structure_json(s))
+        pl_diagram_svg(draft, if (same) res else NULL, file = file)
+      })
     output$m_save <- shiny::downloadHandler(
       filename = function() paste0(input$m_name, ".json"),
       content = function(file) writeLines(pl_spec_to_json(spec()), file))
@@ -444,7 +504,8 @@ mod_model_server <- function(id, state) {
     # ---- the canvas: drawn once, then updated in place so the view keeps its zoom
     graph <- shiny::reactive({
       draft <- structure(list(name = "draft", constructs = state$constructs, paths = state$paths,
-                              interactions = state$interactions, hocs = state$hocs, layout = state$layout), class = "pl_spec")
+                              interactions = state$interactions, hocs = state$hocs, layout = state$layout,
+                              style = state$style, notes = state$notes), class = "pl_spec")
       s <- spec(); res <- state$result
       same <- inherits(s, "pl_spec") && !is.null(res) && identical(spec_structure_json(res$spec), spec_structure_json(s))
       tryCatch(diagram_graph(draft, if (same) res else NULL), error = function(e) NULL)

@@ -360,7 +360,12 @@ mod_results_ui <- function(id) {
     shiny::uiOutput(ns("ipma_card")),
     shiny::uiOutput(ns("nca_card")),
     shiny::uiOutput(ns("pca_card")),
-    bslib::card(full_screen = TRUE, bslib::card_header("Model with estimates"),
+    bslib::card(full_screen = TRUE, bslib::card_header(class = "d-flex justify-content-between align-items-center",
+        shiny::span("Model with estimates"),
+        shiny::div(class = "btn-group btn-group-sm",
+          shiny::downloadButton(ns("svg"), "SVG", class = "btn-outline-secondary btn-sm"),
+          shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
+                             onclick = sprintf("plEditor.png('%s', 'model_estimates')", ns("diagram")), shiny::icon("download"), "PNG"))),
                 visNetwork::visNetworkOutput(ns("diagram"), height = "640px"))
   )
 }
@@ -440,6 +445,9 @@ mod_results_server <- function(id, state) {
     })
     output$pca_plot <- shiny::renderPlot({ shiny::req(state$pca); pl_plot_pca(state$pca) })
     output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); pl_plot_slopes(state$result$simple_slopes) })
+    output$svg <- shiny::downloadHandler(
+      filename = function() paste0(state$result$spec$name, "_estimates.svg"),
+      content = function(file) pl_diagram_svg(state$result$spec, state$result, file = file))
     output$xlsx <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_report.xlsx"),
       content = function(file) pl_export_excel(tables(), file))
