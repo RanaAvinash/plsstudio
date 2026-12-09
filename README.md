@@ -11,7 +11,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Mediation**: specific indirect effects (every path through one or more mediators) and total indirect effects, bootstrapped.
 - **Moderation** (`pl_interaction`): interaction terms built with the two-stage approach (default, as in SmartPLS 4), product indicators (standardized, mean-centered or unstandardized products) or orthogonalizing; simple slopes and a simple slope plot. Coefficients are reported on the scale of the product term, as in SEMinR and Hair et al. (2021). Product-indicator and orthogonal results match SEMinR in all three engines.
 - **Higher-order constructs** (`pl_hoc`): reflective or formative, estimated with the disjoint two-stage, embedded two-stage or repeated indicators approach. Lower-order measurement results are reported from stage 1.
-- **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers.
+- **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers. For models without interaction terms or higher-order constructs, each resample is estimated from its indicator correlation matrix: 5,000 resamples of the extended corporate reputation model take about 12 s on one core (4.5 s on four), down from about 3 minutes, with the same results to 1e-13. `options(pathlab.boot_fast = FALSE)` turns this off.
 - **PLSpredict and CVPAT** (`pl_predict`): repeated k-fold cross-validation (default 10 folds x 10 repetitions) with the earliest or direct antecedents approach. Reports Q2predict, RMSE, MAE and MAPE for PLS-SEM and the linear model benchmark per indicator, Q2predict, RMSE and MAE per construct, and CVPAT (Liengaard et al. 2021) against the indicator average and linear model benchmarks. Predictions and losses match SEMinR's `predict_pls` and seminrExtras' `assess_cvpat` exactly on the same folds.
 - **IPMA** (`pl_ipma`, `pl_plot_ipma`): importance-performance map for a target construct, at construct and indicator level. Indicators are rescaled to 0-100 (observed or given scale ranges), construct scores use rescaled outer weights, and importance is the unstandardised total effect. Direct-only or all predecessors.
 - **Multigroup analysis** (`pl_mga`, `pl_micom`): estimates the model in each group of a grouping variable and compares every pair of groups on paths, total and indirect effects, outer weights and loadings, and R2, with PLS-MGA (Henseler), the parametric test, the Welch-Satterthwaite test and the permutation test. MICOM steps 2 and 3 run on the same permutations. Group estimates match SEMinR's `estimate_pls_mga` exactly, and MICOM step 3 matches cSEM's `testMICOM`.
@@ -118,7 +118,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/compare.R` | Side-by-side report comparison |
 | `R/project.R` | Project files and sample projects |
 | `R/pca.R` | Principal component analysis with parallel analysis and rotations |
-| `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
+| `R/bootstrap.R`, `R/boot_fast.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
 ## Requirements
@@ -127,4 +127,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. So are project files, sample projects, side-by-side reports, themes and keyboard access. Speed tuning for large bootstraps and a usability test with SmartPLS users remain. PLSpredict for models with interaction terms is also still to come.
+Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. So are project files, sample projects, side-by-side reports, themes and keyboard access. So is fast bootstrapping. A usability test with SmartPLS users remains. PLSpredict for models with interaction terms is also still to come.
