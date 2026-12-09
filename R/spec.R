@@ -23,7 +23,18 @@ pl_path <- function(from, to) {
   lapply(seq_len(nrow(grid)), function(i) list(from = grid$from[i], to = grid$to[i]))
 }
 
-pl_spec <- function(constructs, paths, name = "model") {
+#' Interaction term for moderation
+#'
+#' `iv` and `moderator` are construct names. The two-stage approach (the
+#' SmartPLS default) builds the term from first-stage construct scores.
+pl_interaction <- function(iv, moderator, name = paste0(iv, "*", moderator),
+                           method = c("two_stage")) {
+  method <- match.arg(method)
+  stopifnot(is.character(iv), length(iv) == 1, is.character(moderator), length(moderator) == 1)
+  list(name = name, iv = iv, moderator = moderator, method = method)
+}
+
+pl_spec <- function(constructs, paths, name = "model", interactions = list()) {
   if (!is.null(constructs$name)) constructs <- list(constructs)
   # pl_path() returns a list of paths; allow a list of such lists
   flat <- list()
@@ -31,15 +42,23 @@ pl_spec <- function(constructs, paths, name = "model") {
     if (!is.null(p$from)) flat[[length(flat) + 1]] <- p
     else flat <- c(flat, p)
   }
-  spec <- structure(list(name = name, version = 1L,
-                         constructs = unname(constructs), paths = flat),
+  if (!is.null(interactions$name)) interactions <- list(interactions)
+  spec <- structure(list(name = name, version = 2L,
+                         constructs = unname(constructs), paths = flat,
+                         interactions = unname(interactions)),
                     class = "pl_spec")
   pl_validate_spec(spec)
   spec
 }
 
 pl_validate_spec <- function(spec, data = NULL) {
-  nm <- vapply(spec$constructs, `[[`, "", "name")
+  cn <- vapply(spec$constructs, `[[`, "", "name")
+  for (it in spec$interactions) {
+    bad <- setdiff(c(it$iv, it$moderator), cn)
+    if (length(bad)) stop("Interaction ", it$name, " refers to unknown construct: ", paste(bad, collapse = ", "))
+    if (it$iv == it$moderator) stop("Interaction ", it$name, " needs two different constructs.")
+  }
+  nm <- spec_all_names(spec)
   if (anyDuplicated(nm)) stop("Duplicate construct names: ", paste(unique(nm[duplicated(nm)]), collapse = ", "))
   ind <- unlist(lapply(spec$constructs, `[[`, "indicators"))
   if (anyDuplicated(ind)) stop("Indicators used by more than one construct: ",
@@ -56,6 +75,15 @@ pl_validate_spec <- function(spec, data = NULL) {
   if (is.null(ord)) stop("The structural model has a cycle; PLS-SEM needs a recursive model.")
   linked <- unique(unlist(lapply(spec$paths, function(p) c(p$from, p$to))))
   if (length(setdiff(nm, linked))) stop("Constructs without any path: ", paste(setdiff(nm, linked), collapse = ", "))
+  for (it in spec$interactions) {
+    tgt <- vapply(Filter(function(p) p$from == it$name, spec$paths), `[[`, "", "to")
+    if (!length(tgt)) stop("Interaction ", it$name, " has no outgoing path.")
+    for (t in tgt) {
+      has <- function(f) any(vapply(spec$paths, function(p) p$from == f && p$to == t, TRUE))
+      if (!has(it$iv) || !has(it$moderator))
+        stop("Interaction ", it$name, " -> ", t, " also needs the paths ", it$iv, " -> ", t, " and ", it$moderator, " -> ", t, ".")
+    }
+  }
   if (!is.null(data)) {
     miss <- setdiff(ind, names(data))
     if (length(miss)) stop("Indicators not found in the data: ", paste(miss, collapse = ", "))
@@ -67,7 +95,7 @@ pl_validate_spec <- function(spec, data = NULL) {
 
 # Construct names in causal order, or NULL if the model has a cycle
 pl_topo_order <- function(spec) {
-  nm <- vapply(spec$constructs, `[[`, "", "name")
+  nm <- spec_all_names(spec)
   from <- vapply(spec$paths, `[[`, "", "from")
   to <- vapply(spec$paths, `[[`, "", "to")
   out <- character()
@@ -89,6 +117,7 @@ pl_spec_from_json <- function(json) {
   x <- jsonlite::fromJSON(json, simplifyVector = FALSE)
   x$constructs <- lapply(x$constructs, function(k) {
     k$indicators <- unlist(k$indicators); k })
+  if (is.null(x$interactions)) x$interactions <- list()
   spec <- structure(x, class = "pl_spec")
   pl_validate_spec(spec)
   spec
@@ -99,6 +128,7 @@ print.pl_spec <- function(x, ...) {
   for (k in x$constructs)
     cat(sprintf("  %-10s mode %s %-9s <- %s\n", k$name, k$mode, k$type,
                 paste(k$indicators, collapse = ", ")))
+  for (it in x$interactions) cat(sprintf("  %-10s interaction %s x %s (%s)\n", it$name, it$iv, it$moderator, it$method))
   for (p in x$paths) cat(sprintf("  %s -> %s\n", p$from, p$to))
   invisible(x)
 }
@@ -108,4 +138,23 @@ spec_names <- function(spec) vapply(spec$constructs, `[[`, "", "name")
 spec_edges <- function(spec) {
   data.frame(from = vapply(spec$paths, `[[`, "", "from"),
              to = vapply(spec$paths, `[[`, "", "to"), stringsAsFactors = FALSE)
+}
+spec_all_names <- function(spec) c(spec_names(spec), vapply(spec$interactions, `[[`, "", "name"))
+
+# The model without interaction terms (stage 1 of the two-stage approach)
+spec_main_effects <- function(spec) {
+  inames <- vapply(spec$interactions, `[[`, "", "name")
+  s <- spec
+  s$paths <- Filter(function(p) !(p$from %in% inames || p$to %in% inames), spec$paths)
+  s$interactions <- list()
+  s
+}
+
+# The model with each interaction as a single-indicator construct (stage 2)
+spec_expand_interactions <- function(spec) {
+  s <- spec
+  s$constructs <- c(spec$constructs, lapply(spec$interactions, function(it)
+    c(pl_construct(it$name, it$name), list(interaction = TRUE))))
+  s$interactions <- list()
+  s
 }

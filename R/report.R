@@ -36,6 +36,20 @@ pl_report_tables <- function(res, boot = NULL, digits = 3) {
     "Outer VIF" = r(stats::setNames(res$vif_outer, c("construct", "indicator", "VIF"))),
     "Construct correlations" = mat(res$construct_cor, "construct"))
   tables[["Total effects"]] <- tables[["Total effects"]][order(tables[["Total effects"]]$to), ]
+  if (nrow(res$indirect)) {
+    tables[["Specific indirect effects"]] <- r(stats::setNames(res$indirect[c("path", "effect")], c("path", "indirect effect")))
+    tables[["Total indirect effects"]] <- r(stats::setNames(res$total_indirect, c("from", "to", "total indirect effect")))
+  }
+  if (!is.null(res$simple_slopes)) {
+    tables[["Simple slopes"]] <- r(res$simple_slopes)
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = "Interaction terms",
+      value = paste(vapply(res$spec$interactions, function(it)
+        sprintf("%s (two-stage; coefficient on the product of standardised scores)", it$name), ""), collapse = "; ")))
+  }
+  order_first <- c("Overview", "Path coefficients", "Total effects", "Specific indirect effects",
+                   "Total indirect effects", "Simple slopes")
+  tables <- tables[c(intersect(order_first, names(tables)), setdiff(names(tables), order_first))]
   if (!is.null(boot)) {
     b <- boot$table
     lab <- sprintf("%g%% CI %s", 100 * (1 - boot$alpha), boot$ci)
@@ -46,6 +60,11 @@ pl_report_tables <- function(res, boot = NULL, digits = 3) {
     }
     tables[["Bootstrap: path coefficients"]] <- fmt("path")
     tables[["Bootstrap: total effects"]] <- fmt("total")
+    if (any(b$type == "indirect")) {
+      ind <- fmt("indirect"); ind$to <- NULL; names(ind)[1] <- "path"
+      tables[["Bootstrap: specific indirect effects"]] <- ind
+      tables[["Bootstrap: total indirect effects"]] <- fmt("total_indirect")
+    }
     tables[["Bootstrap: outer weights"]] <- fmt("weight")
     tables[["Bootstrap: outer loadings"]] <- fmt("loading")
     tables[["Bootstrap: R-square"]] <- fmt("r2")[-1]
@@ -96,4 +115,24 @@ th{background:#f0fdfa}"
                paste0("<h1>", esc(title), "</h1><p>Created ", format(Sys.time(), "%Y-%m-%d %H:%M"), " with pathlab.</p>"),
                body, "</body></html>"), file)
   invisible(file)
+}
+
+#' Simple slope plot: outcome against the independent construct at
+#' moderator levels -1 SD, mean and +1 SD (all in standard deviations)
+pl_plot_slopes <- function(slopes) {
+  groups <- split(slopes, paste(slopes$interaction, slopes$outcome))
+  old <- graphics::par(mfrow = c(1, length(groups)), mar = c(4.5, 4.5, 3, 1))
+  on.exit(graphics::par(old))
+  cols <- c("#b45309", "#475569", "#0f766e")
+  for (g in groups) {
+    x <- c(-2, 2)
+    ylim <- range(sapply(seq_len(nrow(g)), function(i) g$intercept[i] + x * g$slope[i]))
+    graphics::plot(NA, xlim = x, ylim = ylim, xlab = g$iv[1], ylab = g$outcome[1],
+                   main = paste("Moderator:", g$moderator[1]), las = 1, bty = "l")
+    graphics::abline(h = 0, v = 0, col = "#e5e7eb")
+    for (i in seq_len(nrow(g))) graphics::lines(x, g$intercept[i] + x * g$slope[i], col = cols[i], lwd = 2.5)
+    graphics::legend("topleft", bty = "n", lwd = 2.5, col = cols,
+                     legend = sprintf("%s at %+g SD (slope %.3f)", g$moderator, g$moderator_level_sd, g$slope))
+  }
+  invisible(NULL)
 }

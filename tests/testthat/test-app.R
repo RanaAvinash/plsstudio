@@ -30,3 +30,24 @@ test_that("model builder adds and removes constructs and paths", {
     expect_length(state$paths, 0)
   })
 })
+
+test_that("moderation can be added in the model builder and estimated", {
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99")
+    session$setInputs(`model-m_name` = "m", `model-m_example` = "extended")
+    session$setInputs(`model-c_name` = "SC", `model-c_ind` = paste0("switch_", 1:4), `model-c_mode` = "A", `model-c_add` = 1)
+    session$setInputs(`model-i_iv` = "CUSA", `model-i_mod` = "SC", `model-i_out` = "CUSL", `model-i_add` = 1)
+    expect_length(state$interactions, 1)
+    expect_s3_class(state$spec, "pl_spec")
+    session$setInputs(`run-scheme` = "path", `run-max_iter` = 3000, `run-stop` = "7",
+                      `run-missing` = "mean", `run-engine` = "native", `run-consistent` = FALSE,
+                      `run-boot` = FALSE, `run-run` = 1)
+    p <- state$result$paths
+    expect_equal(round(p$coef[p$from == "CUSA*SC"], 3), -0.071)
+    tb <- pl_report_tables(state$result)
+    expect_true(all(c("Simple slopes", "Specific indirect effects") %in% names(tb)))
+    sc <- which(vapply(state$constructs, `[[`, "", "name") == "SC")
+    session$setInputs(`model-c_del` = sc)  # removing SC also removes the interaction
+    expect_length(state$interactions, 0)
+  })
+})

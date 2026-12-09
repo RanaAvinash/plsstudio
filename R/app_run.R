@@ -75,6 +75,7 @@ mod_results_ui <- function(id) {
     shiny::uiOutput(ns("note")),
     bslib::card(full_screen = TRUE, min_height = 460, bslib::card_header(shiny::textOutput(ns("title"), inline = TRUE)),
                 DT::DTOutput(ns("tab"))),
+    shiny::uiOutput(ns("slopes_card")),
     bslib::card(full_screen = TRUE, bslib::card_header("Model with estimates"),
                 visNetwork::visNetworkOutput(ns("diagram"), height = "640px"))
   )
@@ -107,6 +108,11 @@ mod_results_server <- function(id, state) {
       dt
     })
     output$diagram <- visNetwork::renderVisNetwork({ shiny::req(state$result); pl_diagram(state$result$spec, state$result) })
+    output$slopes_card <- shiny::renderUI({
+      shiny::req(state$result, !is.null(state$result$simple_slopes), input$table == "Simple slopes")
+      bslib::card(bslib::card_header("Simple slope analysis"), shiny::plotOutput(session$ns("slopes"), height = "380px"))
+    })
+    output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); pl_plot_slopes(state$result$simple_slopes) })
     output$xlsx <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_report.xlsx"),
       content = function(file) pl_export_excel(tables(), file))
