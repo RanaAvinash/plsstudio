@@ -12,7 +12,8 @@ window.plEditor = (function () {
     value.t = Date.now();
     Shiny.setInputValue(name, value, {priority: 'event'});
   }
-  function isConstruct(nid) { return typeof nid === 'string' && nid.indexOf('i:') !== 0; }
+  function isConstruct(nid) { return typeof nid === 'string' && nid.indexOf('i:') !== 0 && nid.indexOf('n:') !== 0; }
+  function movable(nid) { return typeof nid === 'string' && nid.indexOf('i:') !== 0; }   // constructs and notes
 
   // ---- connect mode -------------------------------------------------------
   function setConnect(id, on) {
@@ -47,12 +48,12 @@ window.plEditor = (function () {
   // ---- move constructs with their indicators ------------------------------
   function dragStart(id, params) {
     var n = net(id); if (!n) return;
-    var cs = params.nodes.filter(isConstruct);
+    var cs = params.nodes.filter(movable);
     var d = {constructs: {}, items: {}};
     if (cs.length) {
       var pos = n.getPositions(cs);
       cs.forEach(function (c) { d.constructs[c] = pos[c]; });
-      var items = n.body.data.nodes.get({filter: function (x) { return cs.indexOf(x.owner) >= 0 && !isConstruct(x.id); }});
+      var items = n.body.data.nodes.get({filter: function (x) { return cs.indexOf(x.owner) >= 0 && !movable(x.id); }});
       var ip = n.getPositions(items.map(function (x) { return x.id; }));
       items.forEach(function (x) { d.items[x.id] = {x: ip[x.id].x, y: ip[x.id].y, owner: x.owner}; });
     }
@@ -124,8 +125,22 @@ window.plEditor = (function () {
     if (ev.key === 'Escape') setConnect(id, false);
     if (ev.key === 'Delete' || ev.key === 'Backspace') { remove(id, delName); ev.preventDefault(); }
   }
+  // ---- notes and export ---------------------------------------------------
+  function addNote(id, inputName) {
+    var n = net(id); if (!n) return;
+    var c = n.getViewPosition();
+    send(inputName, {x: Math.round(c.x + 40 * (Math.random() - 0.5)), y: Math.round(c.y + 40 * (Math.random() - 0.5))});
+  }
+  function png(id, name) {
+    var el = document.getElementById('graph' + id); if (!el) return;
+    var src = el.querySelector('canvas'); if (!src) return;
+    var c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+    var ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(src, 0, 0);
+    var a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = (name || 'model') + '.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
   function fit(id) { var n = net(id); if (n) n.fit({animation: true}); }
 
   return {toggleConnect: toggleConnect, click: click, remove: remove, dragStart: dragStart, dragging: dragging,
-          dragEnd: dragEnd, chipClick: chipClick, chipDrag: chipDrag, over: over, drop: drop, key: key, fit: fit};
+          dragEnd: dragEnd, chipClick: chipClick, chipDrag: chipDrag, over: over, drop: drop, key: key, fit: fit, addNote: addNote, png: png};
 })();

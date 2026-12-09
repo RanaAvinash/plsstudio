@@ -94,3 +94,70 @@ test_that("renaming updates interaction terms", {
     expect_s3_class(state$spec, "pl_spec")
   })
 })
+
+test_that("colours and notes are drawn, saved and kept out of the model structure", {
+  m <- models$simple
+  s <- pl_spec(m$constructs, m$paths, style = list(COMP = list(color = "rose")),
+               notes = list(list(id = "1", text = "A note", x = 10, y = 20)))
+  g <- diagram_graph(s)
+  pal <- diagram_palette()
+  expect_equal(g$nodes$color.background[g$nodes$id == "COMP"], pal$rose[1])
+  expect_equal(g$nodes$color.background[g$nodes$id == "LIKE"], pal$teal[1])
+  expect_equal(g$nodes$label[g$nodes$id == "n:1"], "A note")
+  s2 <- pl_spec_from_json(pl_spec_to_json(s))
+  expect_equal(s2$style$COMP$color, "rose")
+  expect_equal(s2$notes[[1]]$text, "A note"); expect_equal(s2$notes[[1]]$y, 20)
+  expect_identical(spec_structure_json(s), spec_structure_json(pl_spec(m$constructs, m$paths)))
+  # estimates do not depend on the drawing
+  expect_equal(pl_estimate(s, corp, set99)$paths$coef, pl_estimate(pl_spec(m$constructs, m$paths), corp, set99)$paths$coef)
+})
+
+test_that("SVG export draws every node and edge", {
+  s <- moderation_model
+  s$style <- list(COMP = list(color = "green")); s$notes <- list(list(id = "1", text = "x < y & z", x = 0, y = -300))
+  r <- pl_estimate(s, corp, set99)
+  svg <- pl_diagram_svg(s, r)
+  g <- diagram_graph(s, r)
+  expect_true(startsWith(svg, "<svg"))
+  doc <- xml2::read_xml(svg)
+  ns <- xml2::xml_ns(doc)
+  shapes <- length(xml2::xml_find_all(doc, "//d1:ellipse | //d1:polygon", ns)) +
+    length(xml2::xml_find_all(doc, "//d1:rect[@rx]", ns))
+  expect_equal(shapes, nrow(g$nodes))
+  expect_equal(length(xml2::xml_find_all(doc, "//d1:line | //d1:path[@marker-end]", ns)), nrow(g$edges))
+  expect_match(svg, "x &lt; y &amp; z", fixed = TRUE)
+  expect_match(svg, diagram_palette()$green[1], fixed = TRUE)
+  expect_match(svg, sprintf("%.3f", r$paths$coef[r$paths$from == "QUAL" & r$paths$to == "COMP"]), fixed = TRUE)
+  f <- tempfile(fileext = ".svg"); pl_diagram_svg(s, file = f); expect_true(file.size(f) > 1000)
+  empty <- structure(list(constructs = list(), paths = list(), interactions = list(), hocs = list()), class = "pl_spec")
+  expect_true(startsWith(pl_diagram_svg(empty), "<svg"))
+})
+
+test_that("editor adds, moves, edits and deletes notes and sets colours", {
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99", `model-m_name` = "m", `model-m_example` = "simple")
+    session$setInputs(`model-add_note` = list(x = 5, y = 6))
+    expect_length(state$notes, 1)
+    session$setInputs(`model-moved` = list(positions = list(`n:1` = list(x = 100, y = 200), COMP = list(x = 1, y = 2))))
+    expect_equal(state$notes[[1]]$x, 100); expect_equal(state$layout$COMP$y, 2)
+    expect_null(state$layout[["n:1"]])
+    session$setInputs(`model-dbl` = list(node = "n:1"))
+    session$setInputs(`model-n_text` = "Check HTMT", `model-n_save` = 1)
+    expect_equal(state$notes[[1]]$text, "Check HTMT")
+    expect_equal(state$spec$notes[[1]]$text, "Check HTMT")
+    session$setInputs(`model-link` = list(from = "n:1", to = "COMP"))
+    expect_length(state$paths, length(models$simple$paths))
+    session$setInputs(`model-dbl` = list(node = "COMP"))
+    session$setInputs(`model-e_name` = "COMPET", `model-e_mode` = "A", `model-e_ind` = paste0("comp_", 1:3),
+                      `model-e_color` = "violet", `model-e_save` = 1)
+    expect_equal(state$style$COMPET$color, "violet")
+    expect_null(state$style[["COMP"]])
+    session$setInputs(`model-del` = list(nodes = list("n:1"), edges = list()))
+    expect_length(state$notes, 0)
+    session$setInputs(`model-undo` = 1)
+    expect_length(state$notes, 1)
+    expect_true(file.exists(output[["model-svg"]]))
+    session$setInputs(`model-m_clear` = 1)
+    expect_length(state$notes, 0); expect_length(state$style, 0)
+  })
+})

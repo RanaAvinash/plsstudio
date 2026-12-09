@@ -28,6 +28,7 @@ Suggests:
     NCA,
     psych,
     GPArotation,
+    xml2,
     openxlsx,
     readxl,
     haven,
