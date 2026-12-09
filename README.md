@@ -26,6 +26,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Path analysis and PROCESS** (`pl_process`): OLS path analysis of the drawn model with interaction terms as products, which covers Hayes' PROCESS models (1, 4, 6, 7, 8, 14, 15, 58 and others): direct, indirect and conditional (in)direct effects at the 16th/50th/84th percentiles or mean +/- 1 SD of each moderator, the index of moderated mediation, and percentile bootstrap intervals.
 - **PCA** (`pl_pca`): principal component analysis of the model's indicators or any numeric columns. Components are retained by eigenvalue above 1, parallel analysis (seeded, mean and 95% or 99% quantile) or a fixed number. Rotations are varimax, quartimax, equamax, promax and oblimin. Output covers eigenvalues and explained variance, unrotated and rotated loadings, communalities, component correlations, KMO and Bartlett's test, component scores and a scree plot. Loadings, rotations and scores equal `psych::principal`.
 - **Projects** (`pl_project`, `pl_save_project`, `pl_read_project`): one `.plproj` file holds the data, its missing-value code and any number of models with their drawings. It's a zip of plain files (`project.json`, `data.csv`, `models/*.json`). Two sample projects ship with the app: corporate reputation (Hair et al., four models) and the ECSI mobile phone model (Tenenhaus et al.), from `pl_sample_project()`.
+- **Side-by-side reports** (`pl_compare_tables`): any two runs (other models, settings, estimators or data) compared section by section. Rows are matched by construct, indicator or path. Each number is shown for both runs with the difference, and rows found in only one run are kept. In Results, pick a past run under *Compare side by side with*. You can show only the rows that differ and export the comparison to Excel.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -44,6 +45,7 @@ Four tabs: **Data** (projects: save, open and sample projects; CSV, Excel, SPSS 
 ![Model editor](docs/editor.png)
 ![SVG export with colours and a note](docs/diagram-svg.png)
 ![ECSI sample project](docs/project-ecsi.png)
+![Side-by-side report](docs/compare.png)
 ![Model builder](docs/model-builder.png)
 ![Bootstrap results](docs/results-bootstrap.png)
 ![Simple slopes](docs/simple-slopes.png)
@@ -104,6 +106,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/cbsem.R` | CB-SEM and CFA (lavaan) |
 | `R/gsca.R` | Generalized structured component analysis |
 | `R/regression.R` | Linear and logistic regression, path analysis and PROCESS |
+| `R/compare.R` | Side-by-side report comparison |
 | `R/project.R` | Project files and sample projects |
 | `R/pca.R` | Principal component analysis with parallel analysis and rotations |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
@@ -115,4 +118,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. So are project files and sample projects. Side-by-side reports, themes and keyboard access are next. PLSpredict for models with interaction terms is also still to come.
+Step 4 is under way: the drag-and-drop model editor, diagram styling, notes and SVG/PNG export are in. So are project files, sample projects and side-by-side reports. Themes (light, dark, colour-blind) and keyboard access are next. PLSpredict for models with interaction terms is also still to come.

@@ -340,6 +340,13 @@ mod_run_server <- function(id, state, go_results) {
       shiny::tagList(lapply(jobs, job_row_ui, ns = session$ns, shown = state$shown_job))
     })
 
+    # finished runs, for comparing reports side by side
+    shiny::observe({
+      tick()
+      done <- Filter(function(h) h$status == "done" && !is.null(h$value$result), jobs)
+      state$runs <- lapply(done, function(h) list(id = h$id, value = h$value,
+        label = sprintf("%s, %s (%s)", h$label, format(h$started, "%H:%M:%S"), h$summary)))
+    })
     # Exposed for tests
     session$userData$jobs <- function() jobs
   })
@@ -351,7 +358,12 @@ mod_results_ui <- function(id) {
     sidebar = bslib::sidebar(width = 260,
       shiny::selectInput(ns("table"), "Report section", choices = NULL, selectize = FALSE, size = 20),
       shiny::downloadButton(ns("xlsx"), "Excel report", class = "w-100 mb-2"),
-      shiny::downloadButton(ns("html"), "HTML report", class = "w-100")),
+      shiny::downloadButton(ns("html"), "HTML report", class = "w-100"),
+      shiny::hr(),
+      shiny::selectInput(ns("compare"), "Compare side by side with", choices = c("No comparison" = ""), selectize = FALSE),
+      shiny::checkboxInput(ns("cmp_diff"), "Only rows that differ", FALSE),
+      shiny::conditionalPanel(sprintf("input['%s'] != ''", ns("compare")),
+        shiny::downloadButton(ns("cmp_xlsx"), "Comparison (Excel)", class = "w-100"))),
     fillable = FALSE,
     shiny::uiOutput(ns("note")),
     bslib::card(full_screen = TRUE, min_height = 460, bslib::card_header(shiny::textOutput(ns("title"), inline = TRUE)),
@@ -378,6 +390,27 @@ mod_results_server <- function(id, state) {
                                                                                 state$gsca, state$regression, state$logistic,
                                                                                 state$process, state$pca) })
     shiny::observe({
+      runs <- Filter(function(r) !identical(r$id, state$shown_job), state$runs)
+      ch <- c("No comparison" = "", stats::setNames(vapply(runs, `[[`, "", "id"), vapply(runs, `[[`, "", "label")))
+      shiny::updateSelectInput(session, "compare", choices = ch,
+                               selected = if (isTRUE(shiny::isolate(input$compare) %in% ch)) shiny::isolate(input$compare) else "")
+    })
+    other <- shiny::reactive({
+      shiny::req(isTRUE(nzchar(input$compare)))
+      r <- Filter(function(r) identical(r$id, input$compare), state$runs)
+      shiny::req(length(r)); r[[1]]
+    })
+    comparison <- shiny::reactive({
+      shiny::req(state$result)
+      cmp <- pl_compare_tables(tables(), job_report_tables(other()$value), labels = c("A", "B"))
+      if (isTRUE(input$cmp_diff)) cmp <- lapply(cmp, function(d) {
+        dc <- grep("\\[B - A\\]$", names(d), value = TRUE)
+        keep <- if (length(dc)) apply(as.matrix(d[dc]), 1, function(z) any(is.na(z) | abs(z) > 1e-9)) else rep(TRUE, nrow(d))
+        d[keep, , drop = FALSE] })
+      cmp
+    })
+    comparing <- shiny::reactive(isTRUE(nzchar(input$compare)) && !is.null(state$result))
+    shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
                                selected = if (isTRUE(input$table %in% tb)) input$table else "Path coefficients")
@@ -402,13 +435,19 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$regression_error)) paste("Regression was not run:", state$regression_error),
                 if (!is.null(state$logistic_error)) paste("Logistic regression was not run:", state$logistic_error),
                 if (!is.null(state$process_error)) paste("PROCESS was not run:", state$process_error),
-                if (!is.null(state$pca_error)) paste("PCA was not run:", state$pca_error))
+                if (!is.null(state$pca_error)) paste("PCA was not run:", state$pca_error),
+                if (comparing()) paste0("Side by side: A is the run shown, B is ", other()$label, ". The [B - A] columns give the differences."))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
-    output$title <- shiny::renderText(input$table)
+    output$title <- shiny::renderText(if (comparing()) paste(input$table, "(side by side)") else input$table)
     output$tab <- DT::renderDT({
       shiny::req(input$table %in% names(tables()))
       d <- tables()[[input$table]]
+      if (comparing()) {
+        cmp <- comparison()
+        d <- if (input$table %in% names(cmp)) cmp[[input$table]]
+             else data.frame(note = "This section is not in the other run, or has no numbers to compare.")
+      }
       dt <- DT::datatable(d, rownames = FALSE, style = "auto", class = "table table-sm table-hover",
                           options = list(pageLength = 50, dom = "ftip", scrollX = TRUE))
       num <- names(d)[vapply(d, function(v) is.numeric(v) && any(abs(v - round(v)) > 1e-12, na.rm = TRUE), TRUE)]
@@ -448,6 +487,10 @@ mod_results_server <- function(id, state) {
     output$svg <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_estimates.svg"),
       content = function(file) pl_diagram_svg(state$result$spec, state$result, file = file))
+    output$cmp_xlsx <- shiny::downloadHandler(
+      filename = function() paste0(state$result$spec$name, "_comparison.xlsx"),
+      content = function(file) pl_export_excel(c(list(Runs = data.frame(run = c("A", "B"),
+        description = c(if (is.null(state$shown_label)) "shown run" else state$shown_label, other()$label))), comparison()), file))
     output$xlsx <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_report.xlsx"),
       content = function(file) pl_export_excel(tables(), file))
