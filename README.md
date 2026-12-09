@@ -12,6 +12,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Moderation** (`pl_interaction`): two-stage interaction terms, simple slopes and a simple slope plot. The interaction coefficient is reported for the product of standardised scores, as in SEMinR and Hair et al. (2021).
 - **Higher-order constructs** (`pl_hoc`): reflective or formative, estimated with the disjoint two-stage, embedded two-stage or repeated indicators approach. Lower-order measurement results are reported from stage 1.
 - **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers.
+- **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
 
@@ -21,12 +22,13 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 pathlab::run_app()
 ```
 
-Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indicator statistics), **Model** (form-based builder with a live path diagram, a moderation panel, a higher-order panel, save and open models as JSON, example models), **Calculate** (algorithm and bootstrap settings) and **Results** (20 report sections, path diagram with estimates, Excel and HTML export).
+Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indicator statistics), **Model** (form-based builder with a live path diagram, a moderation panel, a higher-order panel, save and open models as JSON, example models), **Calculate** (algorithm and bootstrap settings, background runs with progress, cancel and a list of past runs) and **Results** (20 report sections, path diagram with estimates, Excel and HTML export).
 
 ![Model builder](docs/model-builder.png)
 ![Bootstrap results](docs/results-bootstrap.png)
 ![Simple slopes](docs/simple-slopes.png)
 ![Higher-order construct](docs/higher-order.png)
+![Background calculations](docs/calculations.png)
 
 ## Quick start in R
 
@@ -53,6 +55,7 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/reference.R` | Reference models and the published-results check |
 | `inst/validation/` | Published values (CSV) and the report script |
 | `R/app_*.R`, `R/run_app.R` | Shiny modules: data, model, calculate, results |
+| `R/jobs.R` | Background calculations (callr) |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
@@ -62,4 +65,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Still to come in step 2
 
-Product-indicator and orthogonalising interaction methods, and running long calculations in the background.
+Product-indicator and orthogonalising interaction methods. Then step 3 starts with PLSpredict and CVPAT.

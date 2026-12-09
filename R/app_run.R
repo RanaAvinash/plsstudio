@@ -18,11 +18,41 @@ mod_run_ui <- function(id) {
       shiny::selectInput(ns("alpha"), "Significance level", c("0.05" = 0.05, "0.01" = 0.01, "0.10" = 0.10)),
       shiny::numericInput(ns("seed"), "Random seed (fixed)", 123),
       shiny::numericInput(ns("cores"), "Parallel workers", max(1, parallel::detectCores() - 1), min = 1)),
-    bslib::card(bslib::card_header("Run"),
+    shiny::div(bslib::card(bslib::card_header("Run"),
       shiny::uiOutput(ns("ready")),
       shiny::actionButton(ns("run"), "Calculate", class = "btn-primary btn-lg w-100"),
-      shiny::helpText("Defaults follow common PLS-SEM practice: path weighting, 3000 iterations, stop criterion 1e-7."))
+      shiny::checkboxInput(ns("background"), "Run in the background (keep working while it runs)", TRUE),
+      shiny::helpText("Defaults follow common PLS-SEM practice: path weighting, 3000 iterations, stop criterion 1e-7.")),
+    bslib::card(bslib::card_header("Calculations"),
+      shiny::uiOutput(ns("jobs"))))
   )
+}
+
+job_status_badge <- function(h) {
+  cls <- switch(h$status, running = "bg-primary", done = "bg-success", failed = "bg-danger", "bg-secondary")
+  lab <- switch(h$status, running = "Running", done = "Finished", failed = "Failed", cancelled = "Cancelled")
+  shiny::span(class = paste("badge", cls), lab)
+}
+
+job_row_ui <- function(h, ns, shown) {
+  btn <- function(act, label, cls) shiny::tags$button(
+    type = "button", class = paste("btn btn-sm", cls),
+    onclick = sprintf("Shiny.setInputValue('%s', {id: '%s', act: '%s'}, {priority: 'event'})", ns("job_action"), h$id, act),
+    label)
+  shiny::div(class = "border rounded p-2 mb-2",
+    shiny::div(class = "d-flex justify-content-between align-items-center",
+      shiny::strong(h$label), job_status_badge(h)),
+    shiny::div(class = "small text-muted", h$summary),
+    shiny::div(class = "small text-muted", sprintf("Started %s, %s", format(h$started, "%H:%M:%S"), job_elapsed(h))),
+    if (h$status == "running") shiny::div(class = "progress my-1", style = "height: 6px;",
+      shiny::div(class = "progress-bar", role = "progressbar", style = sprintf("width: %.0f%%;", 100 * h$progress))),
+    if (h$status == "running") shiny::div(class = "small", h$message),
+    if (h$status == "failed") shiny::div(class = "small text-danger", h$error),
+    shiny::div(class = "mt-1",
+      if (h$status == "running") btn("cancel", "Cancel", "btn-outline-danger"),
+      if (h$status == "done") btn("view", if (identical(shown, h$id)) "Showing in Results" else "View results",
+                                  if (identical(shown, h$id)) "btn-success" else "btn-outline-primary"),
+      if (h$status != "running") btn("remove", "Remove", "btn-outline-secondary ms-1")))
 }
 
 mod_run_server <- function(id, state, go_results) {
@@ -32,35 +62,104 @@ mod_run_server <- function(id, state, go_results) {
       else if (is.null(state$spec)) shiny::p(class = "text-warning", "Build a model first.")
       else shiny::p(class = "text-success", sprintf("Ready: %s on %s.", state$spec$name, state$data_name))
     })
-    shiny::observeEvent(input$run, {
-      shiny::req(state$data, state$spec)
-      if (input$consistent) {
-        s <- state$spec
+    jobs <- list()            # job handles, newest first (plain list; `tick` signals changes)
+    tick <- shiny::reactiveVal(0)
+    bump <- function() tick(tick() + 1)
+    session$onSessionEnded(function() for (h in jobs) pl_job_cancel(h))
+
+    show_job <- function(h) {
+      state$result <- h$value$result
+      state$boot <- h$value$boot
+      state$shown_job <- h$id
+      state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
+    }
+
+    build_job <- function() {
+      s <- state$spec
+      if (isTRUE(input$consistent))
         s$constructs <- lapply(s$constructs, function(k) { if (k$mode == "A" && length(k$indicators) > 1) k$type <- "factor"; k })
-      } else s <- state$spec
-      eng <- if (input$consistent && input$engine == "native") "seminr" else input$engine
+      eng <- if (isTRUE(input$consistent) && input$engine == "native") "seminr" else input$engine
       set <- pl_settings(weighting_scheme = input$scheme, max_iter = input$max_iter,
                          stop_criterion = 10^-as.numeric(input$stop), missing = input$missing,
-                         missing_value = state$missing_value, consistent = input$consistent)
+                         missing_value = state$missing_value, consistent = isTRUE(input$consistent))
+      boot <- if (isTRUE(input$boot)) list(nboot = input$nboot, ci = input$ci, alpha = as.numeric(input$alpha),
+                                           seed = input$seed, cores = input$cores)
+      list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot)
+    }
+
+    shiny::observeEvent(input$run, {
+      shiny::req(state$data, state$spec)
+      job <- build_job()
+      label <- sprintf("%s on %s", state$spec$name, state$data_name)
+      if (isTRUE(input$background)) {
+        h <- tryCatch(pl_job_start(job, label), error = function(e) e)
+        if (inherits(h, "error")) {
+          shiny::showNotification(conditionMessage(h), type = "error", duration = NULL); return()
+        }
+        jobs <<- c(list(h), jobs); bump()
+        shiny::showNotification("Calculation started in the background. You can keep working.", duration = 4)
+        return()
+      }
+      h <- structure(list(id = basename(tempfile("job")), label = label, started = Sys.time(), finished = NULL,
+                          status = "running", progress = 0, message = "", value = NULL, error = NULL,
+                          summary = job_summary(job)), class = "pl_job")
       shiny::withProgress(message = "Estimating the model", value = 0, {
-        res <- tryCatch(pl_estimate(s, state$data, set, eng), error = function(e) e)
-        if (inherits(res, "error")) {
-          shiny::showNotification(conditionMessage(res), type = "error", duration = NULL); return()
-        }
-        boot <- NULL
-        if (isTRUE(input$boot)) {
-          shiny::setProgress(0.05, message = sprintf("Bootstrapping %d subsamples", input$nboot))
-          boot <- tryCatch(pl_bootstrap(state$spec, state$data, set, nboot = input$nboot, ci = input$ci,
-                                        alpha = as.numeric(input$alpha), seed = input$seed,
-                                        cores = input$cores, engine = "native",
-                                        progress = function(f) shiny::setProgress(0.05 + 0.9 * f)),
-                           error = function(e) { shiny::showNotification(conditionMessage(e), type = "error"); NULL })
-        }
-        state$result <- res
-        state$boot <- boot
+        out <- tryCatch(pl_run_job(job, progress = function(f, msg) shiny::setProgress(f, message = msg)),
+                        error = function(e) e)
       })
-      go_results()
+      h$finished <- Sys.time()
+      if (inherits(out, "error")) {
+        h$status <- "failed"; h$error <- conditionMessage(out)
+        shiny::showNotification(h$error, type = "error", duration = NULL)
+      } else {
+        h$status <- "done"; h$progress <- 1; h$value <- out
+      }
+      jobs <<- c(list(h), jobs); bump()
+      if (h$status == "done") { show_job(h); go_results() }
     })
+
+    # Poll running jobs twice a second
+    shiny::observe({
+      tick()
+      running <- vapply(jobs, function(h) h$status == "running" && !is.null(h$process), TRUE)
+      if (!any(running)) return()
+      shiny::invalidateLater(500)
+      changed <- FALSE
+      for (i in which(running)) {
+        h <- pl_job_poll(jobs[[i]])
+        if (!identical(h$progress, jobs[[i]]$progress) || h$status != "running") changed <- TRUE
+        jobs[[i]] <<- h
+        if (h$status == "done") {
+          show_job(h)
+          shiny::showNotification(shiny::div(sprintf("Finished: %s. ", h$label),
+            shiny::actionLink(session$ns("goto_results"), "View results")), duration = 10, type = "message")
+        } else if (h$status == "failed") {
+          shiny::showNotification(paste("Calculation failed:", h$error), type = "error", duration = NULL)
+        }
+      }
+      if (changed) shiny::isolate(bump())
+    })
+
+    shiny::observeEvent(input$goto_results, go_results())
+
+    shiny::observeEvent(input$job_action, {
+      a <- input$job_action
+      i <- which(vapply(jobs, `[[`, "", "id") == a$id)
+      if (!length(i)) return()
+      if (a$act == "cancel") jobs[[i]] <<- pl_job_cancel(jobs[[i]])
+      else if (a$act == "view" && jobs[[i]]$status == "done") { show_job(jobs[[i]]); go_results() }
+      else if (a$act == "remove") jobs[[i]] <<- NULL
+      bump()
+    })
+
+    output$jobs <- shiny::renderUI({
+      tick()
+      if (!length(jobs)) return(shiny::p(class = "text-muted small", "No calculations yet."))
+      shiny::tagList(lapply(jobs, job_row_ui, ns = session$ns, shown = state$shown_job))
+    })
+
+    # Exposed for tests
+    session$userData$jobs <- function() jobs
   })
 }
 
@@ -92,7 +191,8 @@ mod_results_server <- function(id, state) {
     output$note <- shiny::renderUI({
       if (is.null(state$result)) return(bslib::card(bslib::card_body("Run a calculation to see results.")))
       r <- state$result
-      msgs <- c(if (!r$converged) "The algorithm did not converge. Raise the maximum iterations or check the model.",
+      msgs <- c(if (!is.null(state$shown_label)) paste0("Showing: ", state$shown_label, "."),
+                if (!r$converged) "The algorithm did not converge. Raise the maximum iterations or check the model.",
                 r$consistent_note)
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
