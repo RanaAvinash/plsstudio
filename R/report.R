@@ -3,7 +3,7 @@
 #' Turns a result (and optional bootstrap) into the named list of tables
 #' that the results view, the Excel export and the HTML export all show.
 
-pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, digits = 3) {
+pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -114,6 +114,13 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, digi
                 if (is.null(predict$cvpat)) "not run" else if (predict$cvpat_alternative == "greater")
                   "one-sided (PLS-SEM loss smaller)" else "two-sided")))
   }
+  if (!is.null(mga)) {
+    tables <- c(tables, mga_tables(mga, r))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("MGA grouping variable", "MGA groups", "MGA bootstrap subsamples per group", "MGA permutations"),
+      value = c(mga$group, paste(sprintf("%s (n = %d)", mga$sizes$group, mga$sizes$n), collapse = ", "),
+                mga$nboot, mga$nperm)))
+  }
   if (!is.null(ipma)) {
     tables[["IPMA: constructs"]] <- r(data.frame(construct = ipma$constructs$construct,
       `Importance (unstandardised total effect)` = ipma$constructs$importance,
@@ -132,6 +139,43 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, digi
       item = "IPMA warning", value = paste("Negative outer weights for", paste(ipma$negative_weights, collapse = ", "))))
   }
   tables
+}
+
+mga_tables <- function(mga, r) {
+  out <- list()
+  out[["MGA: groups"]] <- data.frame(group = mga$sizes$group, n = mga$sizes$n,
+    R2 = vapply(mga$fits, function(f) paste(sprintf("%s %.3f", f$r2$construct, f$r2$r2), collapse = ", "), ""))
+  cmp <- mga$comparisons
+  lab <- c(path = "path coefficients", total = "total effects", indirect = "specific indirect effects",
+           total_indirect = "total indirect effects", loading = "outer loadings", weight = "outer weights", r2 = "R-square")
+  for (ty in intersect(names(lab), unique(cmp$type))) {
+    d <- cmp[cmp$type == ty, setdiff(names(cmp), "type")]
+    if (ty %in% c("loading", "weight")) names(d)[names(d) == "from"] <- "construct"
+    if (ty %in% c("loading", "weight")) names(d)[names(d) == "to"] <- "indicator"
+    if (ty == "r2") d$from <- NULL
+    if (ty == "indirect") { d$to <- NULL; names(d)[names(d) == "from"] <- "path" }
+    nm <- c(group1 = "Group 1", group2 = "Group 2", difference = "Difference (1 - 2)",
+            p_mga = "PLS-MGA p (1-tailed, 1 > 2)", p_mga_2 = "PLS-MGA p (2-tailed)",
+            t_parametric = "Parametric t", p_parametric = "Parametric p",
+            t_welch = "Welch t", df_welch = "Welch df", p_welch = "Welch p",
+            perm_mean = "Permutation mean difference", perm_lower = "Permutation 2.5%",
+            perm_upper = "Permutation 97.5%", p_permutation = "Permutation p")
+    i <- names(d) %in% names(nm); names(d)[i] <- nm[names(d)[i]]
+    out[[paste("MGA:", lab[[ty]])]] <- r(d)
+  }
+  if (!is.null(mga$micom)) {
+    s2 <- mga$micom$step2
+    out[["MICOM: step 2"]] <- r(data.frame(comparison = s2$comparison, construct = s2$construct,
+      `Original correlation c` = s2$c, `5% quantile` = s2$q5, `Permutation p` = s2$p,
+      `Compositional invariance` = ifelse(s2$invariant, "yes", "no"), check.names = FALSE))
+    s3 <- mga$micom$step3
+    out[["MICOM: step 3"]] <- r(data.frame(comparison = s3$comparison, construct = s3$construct,
+      `Mean difference` = s3$mean_diff, `Mean 2.5%` = s3$mean_lower, `Mean 97.5%` = s3$mean_upper,
+      `Mean p` = s3$mean_p, `Equal mean` = ifelse(s3$mean_equal, "yes", "no"),
+      `Log variance ratio` = s3$logvar_diff, `Variance 2.5%` = s3$var_lower, `Variance 97.5%` = s3$var_upper,
+      `Variance p` = s3$var_p, `Equal variance` = ifelse(s3$var_equal, "yes", "no"), check.names = FALSE))
+  }
+  out
 }
 
 # Excel sheet names: at most 31 characters, none of : \\ / ? * [ ]

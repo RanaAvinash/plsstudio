@@ -8,44 +8,54 @@
 #'   alpha, seed, cores) and `boot_spec` (the spec to bootstrap, if it
 #'   differs from `spec`, e.g. for PLSc), and `predict` (a list of
 #'   `pl_predict()` arguments: folds, reps, approach, seed, alternative)
-#'   and `ipma` (target, scale_min, scale_max, predecessors).
+#'   and `ipma` (target, scale_min, scale_max, predecessors) and `mga`
+#'   (group, levels, nboot, nperm, seed, alpha, cores).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
+  # Share of the progress bar for each heavy stage that will run
+  heavy <- c(boot = !is.null(job$boot), predict = !is.null(job$predict), mga = !is.null(job$mga))
+  share <- if (any(heavy)) 0.95 / sum(heavy) else 0
+  at <- 0.05
+  stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
+  attempt <- function(expr) tryCatch(withCallingHandlers(expr, warning = function(w) invokeRestart("muffleWarning")),
+                                     error = function(e) conditionMessage(e))
   prog(0, "Estimating the model")
   res <- pl_estimate(job$spec, job$data, job$settings, job$engine)
   boot <- NULL
   if (!is.null(job$boot)) {
     b <- job$boot
-    prog(0.05, sprintf("Bootstrapping %d subsamples", b$nboot))
+    p <- stage(sprintf("Bootstrapping %d subsamples", b$nboot))
     boot <- pl_bootstrap(if (is.null(job$boot_spec)) job$spec else job$boot_spec, job$data, job$settings,
                          nboot = b$nboot, ci = b$ci, alpha = b$alpha, seed = b$seed,
-                         cores = b$cores, engine = "native",
-                         progress = function(f) prog(0.05 + (if (is.null(job$predict)) 0.95 else 0.55) * f))
+                         cores = b$cores, engine = "native", progress = p)
   }
   pred <- NULL
   if (!is.null(job$predict)) {
     a <- job$predict
-    start <- if (is.null(job$boot)) 0.05 else 0.6
-    prog(start, sprintf("PLSpredict: %d folds x %d repetitions", a$folds, a$reps))
-    pred <- tryCatch(pl_predict(job$spec, job$data, job$settings, folds = a$folds, reps = a$reps,
-                       approach = a$approach, seed = a$seed, cvpat = TRUE,
-                       cvpat_alternative = a$alternative, engine = "native",
-                       progress = function(f) prog(start + (1 - start) * f)),
-                     error = function(e) conditionMessage(e))
+    p <- stage(sprintf("PLSpredict: %d folds x %d repetitions", a$folds, a$reps))
+    pred <- attempt(pl_predict(job$spec, job$data, job$settings, folds = a$folds, reps = a$reps,
+                               approach = a$approach, seed = a$seed, cvpat = TRUE,
+                               cvpat_alternative = a$alternative, engine = "native", progress = p))
   }
-  ipma <- NULL; ipma_error <- NULL
+  mga <- NULL
+  if (!is.null(job$mga)) {
+    a <- job$mga
+    p <- stage(sprintf("Multigroup analysis by %s", a$group))
+    mga <- attempt(pl_mga(job$spec, job$data, job$settings, group = a$group, levels = a$levels,
+                          nboot = a$nboot, nperm = a$nperm, seed = a$seed, alpha = a$alpha,
+                          cores = a$cores, engine = "native", progress = p))
+  }
+  ipma <- NULL
   if (!is.null(job$ipma)) {
     a <- job$ipma
-    ipma <- tryCatch(withCallingHandlers(
-      pl_ipma(job$spec, job$data, job$settings, target = a$target, scale_min = a$scale_min,
-              scale_max = a$scale_max, predecessors = a$predecessors),
-      warning = function(w) invokeRestart("muffleWarning")), error = function(e) conditionMessage(e))
-    if (is.character(ipma)) { ipma_error <- ipma; ipma <- NULL }
+    ipma <- attempt(pl_ipma(job$spec, job$data, job$settings, target = a$target, scale_min = a$scale_min,
+                            scale_max = a$scale_max, predecessors = a$predecessors))
   }
-  pred_error <- if (is.character(pred)) pred
-  if (is.character(pred)) pred <- NULL
+  err <- function(x) if (is.character(x)) x
+  val <- function(x) if (!is.character(x)) x
   prog(1, "Done")
-  list(result = res, boot = boot, predict = pred, predict_error = pred_error, ipma = ipma, ipma_error = ipma_error)
+  list(result = res, boot = boot, predict = val(pred), predict_error = err(pred),
+       ipma = val(ipma), ipma_error = err(ipma), mga = val(mga), mga_error = err(mga))
 }
 
 #' Start a calculation in a background R process
@@ -124,7 +134,8 @@ job_summary <- function(job) {
          if (isTRUE(s$consistent)) ", PLSc" else "",
          if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "",
          if (!is.null(job$predict)) sprintf(", PLSpredict %dx%d", job$predict$folds, job$predict$reps) else "",
-         if (!is.null(job$ipma)) paste0(", IPMA on ", job$ipma$target) else "")
+         if (!is.null(job$ipma)) paste0(", IPMA on ", job$ipma$target) else "",
+         if (!is.null(job$mga)) paste0(", MGA by ", job$mga$group) else "")
 }
 
 job_error_message <- function(e) {

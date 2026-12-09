@@ -20,7 +20,13 @@ mod_run_ui <- function(id) {
         shiny::div(class = "d-flex gap-2",
           shiny::numericInput(ns("ipma_min"), "Scale minimum", 1),
           shiny::numericInput(ns("ipma_max"), "Scale maximum", 7))),
-      shiny::helpText("Set the theoretical range (for example 1 to 7) whenever all indicators share one."))),
+      shiny::helpText("Set the theoretical range (for example 1 to 7) whenever all indicators share one.")),
+    bslib::card(bslib::card_header("Multigroup analysis (MGA and MICOM)"),
+      shiny::checkboxInput(ns("mga"), "Run multigroup analysis", FALSE),
+      shiny::selectInput(ns("mga_group"), "Grouping variable", choices = NULL),
+      shiny::selectizeInput(ns("mga_levels"), "Groups to compare", choices = NULL, multiple = TRUE),
+      shiny::numericInput(ns("mga_nperm"), "Permutations", 1000, min = 100, step = 500),
+      shiny::helpText("Every pair of groups is compared. Group bootstraps use the subsamples, seed and workers set under Bootstrapping."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -86,6 +92,23 @@ mod_run_server <- function(id, state, go_results) {
       shiny::updateSelectInput(session, "ipma_target", choices = endo,
                                selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
     })
+    # Grouping variables: columns with 2 to 20 distinct values
+    shiny::observe({
+      d <- state$data
+      cand <- if (is.null(d)) character() else names(d)[vapply(d, function(v) {
+        u <- unique(v[!is.na(v)]); length(u) >= 2 && length(u) <= 20 }, TRUE)]
+      used <- if (is.null(state$spec)) character() else unlist(lapply(state$spec$constructs, `[[`, "indicators"))
+      cand <- c(setdiff(cand, used), intersect(cand, used))
+      sel <- shiny::isolate(input$mga_group)
+      shiny::updateSelectInput(session, "mga_group", choices = cand, selected = if (isTRUE(sel %in% cand)) sel else cand[1])
+    })
+    shiny::observe({
+      shiny::req(state$data, input$mga_group %in% names(state$data))
+      v <- state$data[[input$mga_group]]
+      if (!is.na(state$missing_value)) v[!is.na(v) & v == state$missing_value] <- NA
+      u <- sort(unique(as.character(v[!is.na(v)])))
+      shiny::updateSelectizeInput(session, "mga_levels", choices = u, selected = u)
+    })
     jobs <- list()            # job handles, newest first (plain list; `tick` signals changes)
     tick <- shiny::reactiveVal(0)
     bump <- function() tick(tick() + 1)
@@ -98,6 +121,8 @@ mod_run_server <- function(id, state, go_results) {
       state$predict_error <- h$value$predict_error
       state$ipma <- h$value$ipma
       state$ipma_error <- h$value$ipma_error
+      state$mga <- h$value$mga
+      state$mga_error <- h$value$mga_error
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
     }
@@ -119,8 +144,11 @@ mod_run_server <- function(id, state, go_results) {
         list(target = input$ipma_target, predecessors = input$ipma_pred,
              scale_min = if (fixed) input$ipma_min, scale_max = if (fixed) input$ipma_max)
       }
+      mga <- if (isTRUE(input$mga)) list(group = input$mga_group, levels = input$mga_levels, nboot = input$nboot,
+                                         nperm = input$mga_nperm, seed = input$seed, alpha = as.numeric(input$alpha),
+                                         cores = input$cores)
       list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
-           predict = pred, ipma = ipma)
+           predict = pred, ipma = ipma, mga = mga)
     }
 
     shiny::observeEvent(input$run, {
@@ -219,7 +247,7 @@ mod_results_ui <- function(id) {
 
 mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
-    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma) })
+    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -232,7 +260,8 @@ mod_results_server <- function(id, state) {
                 if (!r$converged) "The algorithm did not converge. Raise the maximum iterations or check the model.",
                 r$consistent_note,
                 if (!is.null(state$predict_error)) paste("PLSpredict was not run:", state$predict_error),
-                if (!is.null(state$ipma_error)) paste("IPMA was not run:", state$ipma_error))
+                if (!is.null(state$ipma_error)) paste("IPMA was not run:", state$ipma_error),
+                if (!is.null(state$mga_error)) paste("Multigroup analysis was not run:", state$mga_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
