@@ -47,7 +47,15 @@ mod_model_ui <- function(id) {
           shiny::downloadButton(ns("m_save"), "Save model (.json)", class = "w-100 mb-2"),
           shiny::fileInput(ns("m_load"), NULL, accept = ".json", buttonLabel = "Open model"),
           shiny::selectInput(ns("m_example"), "Example models", c("", "simple", "extended", "moderation", "higher_order"), selectize = FALSE),
-          shiny::actionButton(ns("m_clear"), "Clear model", class = "btn-outline-danger w-100"))
+          shiny::actionButton(ns("m_clear"), "Clear model", class = "btn-outline-danger w-100"),
+          shiny::hr(),
+          shiny::strong("Models in this project"),
+          shiny::selectInput(ns("m_project"), NULL, choices = NULL, selectize = FALSE),
+          shiny::div(class = "d-flex gap-2",
+            shiny::actionButton(ns("m_switch"), "Open", class = "btn-outline-primary btn-sm flex-fill"),
+            shiny::actionButton(ns("m_store"), "Save to project", class = "btn-outline-primary btn-sm flex-fill"),
+            shiny::actionButton(ns("m_drop"), "Remove", class = "btn-outline-danger btn-sm")),
+          shiny::helpText("Save the current model to the project under its model name, then switch between models. Save the project on the Data tab."))
       )
     ),
     bslib::card(full_screen = TRUE,
@@ -453,18 +461,42 @@ mod_model_server <- function(id, state) {
       redraw(redraw() + 1)
       shiny::updateTextInput(session, "m_name", value = s$name)
     })
+    load_spec <- function(s) {
+      commit()
+      state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions; state$hocs <- s$hocs
+      state$layout <- if (is.null(s$layout)) list() else s$layout
+      state$style <- if (is.null(s$style)) list() else s$style
+      state$notes <- if (is.null(s$notes)) list() else s$notes
+      redraw(redraw() + 1)
+      shiny::updateTextInput(session, "m_name", value = s$name)
+    }
     shiny::observeEvent(input$m_load, {
       s <- tryCatch(pl_spec_from_json(paste(readLines(input$m_load$datapath, warn = FALSE), collapse = "\n")),
                     error = function(e) { shiny::showNotification(conditionMessage(e), type = "error"); NULL })
-      if (!is.null(s)) {
-        commit()
-        state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions; state$hocs <- s$hocs
-        state$layout <- if (is.null(s$layout)) list() else s$layout
-        state$style <- if (is.null(s$style)) list() else s$style
-        state$notes <- if (is.null(s$notes)) list() else s$notes
-        redraw(redraw() + 1)
-        shiny::updateTextInput(session, "m_name", value = s$name)
-      }
+      if (!is.null(s)) load_spec(s)
+    })
+    shiny::observeEvent(state$load_model, { shiny::req(state$load_model$spec); load_spec(state$load_model$spec) })
+    shiny::observe({
+      nm <- names(state$models)
+      shiny::updateSelectInput(session, "m_project", choices = if (is.null(nm)) character() else nm,
+                               selected = shiny::isolate(if (isTRUE(input$m_name %in% nm)) input$m_name else input$m_project))
+    })
+    shiny::observeEvent(input$m_store, {
+      s <- spec()
+      if (!inherits(s, "pl_spec")) return(shiny::showNotification("The model is not complete yet.", type = "warning"))
+      ms <- state$models; ms[[s$name]] <- s; state$models <- ms
+      shiny::updateSelectInput(session, "m_project", selected = s$name)
+      shiny::showNotification(sprintf("Saved %s to the project.", s$name))
+    })
+    shiny::observeEvent(input$m_switch, {
+      shiny::req(isTRUE(input$m_project %in% names(state$models)))
+      cur <- spec()   # keep the model being left, so switching never loses work
+      if (inherits(cur, "pl_spec") && cur$name %in% names(state$models)) { ms <- state$models; ms[[cur$name]] <- cur; state$models <- ms }
+      load_spec(state$models[[input$m_project]])
+    })
+    shiny::observeEvent(input$m_drop, {
+      shiny::req(isTRUE(input$m_project %in% names(state$models)))
+      ms <- state$models; ms[[input$m_project]] <- NULL; state$models <- ms
     })
     spec <- shiny::reactive({
       if (!length(state$constructs) || !length(state$paths)) return(NULL)

@@ -78,7 +78,8 @@ diagram_graph <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) 
                       label = if (nrow(E)) mapply(elab, E$from, E$to, USE.NAMES = FALSE) else character(),
                       stringsAsFactors = FALSE)
   # an edge that skips a column is curved so it does not run through a construct
-  skip <- abs(depth[E$to] - depth[E$from]) > 1
+  # (only in the automatic layout: positions the user set are joined straight)
+  skip <- abs(depth[E$to] - depth[E$from]) > 1 & !(E$from %in% names(layout) & E$to %in% names(layout))
   edges$smooth.enabled <- skip
   edges$smooth.type <- rep("curvedCW", nrow(E))
   edges$smooth.roundness <- rep(0.25, nrow(E))

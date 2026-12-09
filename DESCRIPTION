@@ -29,6 +29,7 @@ Suggests:
     psych,
     GPArotation,
     xml2,
+    zip,
     openxlsx,
     readxl,
     haven,
