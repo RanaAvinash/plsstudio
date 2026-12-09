@@ -16,6 +16,8 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **IPMA** (`pl_ipma`, `pl_plot_ipma`): importance-performance map for a target construct, at construct and indicator level. Indicators are rescaled to 0-100 (observed or given scale ranges), construct scores use rescaled outer weights, and importance is the unstandardised total effect. Direct-only or all predecessors.
 - **Multigroup analysis** (`pl_mga`, `pl_micom`): estimates the model in each group of a grouping variable and compares every pair of groups on paths, total and indirect effects, outer weights and loadings, and R2, with PLS-MGA (Henseler), the parametric test, the Welch-Satterthwaite test and the permutation test. MICOM steps 2 and 3 run on the same permutations. Group estimates match SEMinR's `estimate_pls_mga` exactly, and MICOM step 3 matches cSEM's `testMICOM`.
 - **Latent class segmentation** (`pl_fimix`, `pl_pos`): FIMIX-PLS for a range of segment numbers with lnL, AIC, AIC3, AIC4, BIC, CAIC, HQ, MDL5, EN, NFI and NEC, segment sizes, coefficients and R2; PLS-POS with segment-specific model estimates and segment membership. Both reproduce seminrExtras' `assess_fimix` and `assess_pos` exactly from the same seed.
+- **Confirmatory tetrad analysis** (`pl_cta`): CTA-PLS on the p(p-3)/2 non-redundant vanishing tetrads of each construct with four or more indicators, bootstrap SDs and Bonferroni-adjusted bias-corrected intervals. Tetrad values and bootstrap SDs match seminrExtras' `assess_cta` exactly from the same seed.
+- **Endogeneity with Gaussian copulas** (`pl_copula`): Park and Gupta copula terms for every combination of predictors of each endogenous construct, bootstrap inference, and Shapiro-Wilk and Cramer-von Mises normality checks of the predictors.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
 - **Reports** (`pl_report_tables`, `pl_export_excel`, `pl_export_html`) and a path diagram (`pl_diagram`).
 - **Validation**: `pl_validate_reference()` checks 49 published values from Hair et al. (2021), *Partial Least Squares Structural Equation Modeling (PLS-SEM) Using R*, chapters 4 to 8 (open access). All 49 match in all three engines. See `validation_report.md`.
@@ -39,6 +41,8 @@ Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indic
 ![MGA](docs/mga.png)
 ![MICOM](docs/micom.png)
 ![FIMIX](docs/fimix.png)
+
+![CTA](docs/cta.png)
 
 ## Quick start in R
 
@@ -70,6 +74,8 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/ipma.R` | Importance-performance map analysis |
 | `R/mga.R`, `R/micom.R` | Multigroup analysis and MICOM |
 | `R/segmentation.R` | FIMIX-PLS and PLS-POS |
+| `R/cta.R` | Confirmatory tetrad analysis |
+| `R/copula.R` | Gaussian copula endogeneity test |
 | `R/bootstrap.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
@@ -79,4 +85,4 @@ R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testth
 
 ## Next
 
-Step 3 continues with confirmatory tetrad analysis, endogeneity (Gaussian copulas), NCA and power analysis. PLSpredict for models with interaction terms is also still to come.
+Step 3 continues with NCA and power analysis, then CB-SEM, GSCA, regression and PROCESS. PLSpredict for models with interaction terms is also still to come.

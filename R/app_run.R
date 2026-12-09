@@ -33,7 +33,11 @@ mod_run_ui <- function(id) {
       shiny::checkboxInput(ns("pos"), "Run PLS-POS", FALSE),
       shiny::numericInput(ns("pos_k"), "PLS-POS segments", 2, min = 2, max = 8),
       shiny::numericInput(ns("seg_starts"), "Random starts", 10, min = 1, max = 100),
-      shiny::helpText("Uses the random seed from Bootstrapping. PLS-POS re-estimates the model for every move and can take a few minutes."))),
+      shiny::helpText("Uses the random seed from Bootstrapping. PLS-POS re-estimates the model for every move and can take a few minutes.")),
+    bslib::card(bslib::card_header("Tetrads and endogeneity"),
+      shiny::checkboxInput(ns("cta"), "Confirmatory tetrad analysis (CTA-PLS)", FALSE),
+      shiny::checkboxInput(ns("copula"), "Endogeneity test with Gaussian copulas", FALSE),
+      shiny::helpText("Both use the subsamples, significance level and seed from Bootstrapping. CTA tests constructs with four or more indicators."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -134,6 +138,7 @@ mod_run_server <- function(id, state, go_results) {
       state$fimix_error <- h$value$fimix_error
       state$pos <- h$value$pos
       state$pos_error <- h$value$pos_error
+      for (k in c("cta", "cta_error", "copula", "copula_error")) state[[k]] <- h$value[[k]]
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
     }
@@ -160,8 +165,10 @@ mod_run_server <- function(id, state, go_results) {
                                          cores = input$cores)
       fimix <- if (isTRUE(input$fimix)) list(K = seq(input$fimix_k[1], input$fimix_k[2]), nstart = input$seg_starts, seed = input$seed)
       pos <- if (isTRUE(input$pos)) list(K = input$pos_k, nstart = input$seg_starts, seed = input$seed)
+      bargs <- list(nboot = input$nboot, alpha = as.numeric(input$alpha), seed = input$seed)
       list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
-           predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos)
+           predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos,
+           cta = if (isTRUE(input$cta)) bargs, copula = if (isTRUE(input$copula)) bargs)
     }
 
     shiny::observeEvent(input$run, {
@@ -261,7 +268,7 @@ mod_results_ui <- function(id) {
 mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
     tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga,
-                                                                                state$fimix, state$pos) })
+                                                                                state$fimix, state$pos, state$cta, state$copula) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -277,7 +284,9 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$ipma_error)) paste("IPMA was not run:", state$ipma_error),
                 if (!is.null(state$mga_error)) paste("Multigroup analysis was not run:", state$mga_error),
                 if (!is.null(state$fimix_error)) paste("FIMIX-PLS was not run:", state$fimix_error),
-                if (!is.null(state$pos_error)) paste("PLS-POS was not run:", state$pos_error))
+                if (!is.null(state$pos_error)) paste("PLS-POS was not run:", state$pos_error),
+                if (!is.null(state$cta_error)) paste("CTA was not run:", state$cta_error),
+                if (!is.null(state$copula_error)) paste("The Gaussian copula test was not run:", state$copula_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
