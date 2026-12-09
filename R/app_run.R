@@ -26,7 +26,14 @@ mod_run_ui <- function(id) {
       shiny::selectInput(ns("mga_group"), "Grouping variable", choices = NULL),
       shiny::selectizeInput(ns("mga_levels"), "Groups to compare", choices = NULL, multiple = TRUE),
       shiny::numericInput(ns("mga_nperm"), "Permutations", 1000, min = 100, step = 500),
-      shiny::helpText("Every pair of groups is compared. Group bootstraps use the subsamples, seed and workers set under Bootstrapping."))),
+      shiny::helpText("Every pair of groups is compared. Group bootstraps use the subsamples, seed and workers set under Bootstrapping.")),
+    bslib::card(bslib::card_header("Latent class segmentation"),
+      shiny::checkboxInput(ns("fimix"), "Run FIMIX-PLS", FALSE),
+      shiny::sliderInput(ns("fimix_k"), "Numbers of segments to compare", min = 2, max = 8, value = c(2, 4), step = 1),
+      shiny::checkboxInput(ns("pos"), "Run PLS-POS", FALSE),
+      shiny::numericInput(ns("pos_k"), "PLS-POS segments", 2, min = 2, max = 8),
+      shiny::numericInput(ns("seg_starts"), "Random starts", 10, min = 1, max = 100),
+      shiny::helpText("Uses the random seed from Bootstrapping. PLS-POS re-estimates the model for every move and can take a few minutes."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -123,6 +130,10 @@ mod_run_server <- function(id, state, go_results) {
       state$ipma_error <- h$value$ipma_error
       state$mga <- h$value$mga
       state$mga_error <- h$value$mga_error
+      state$fimix <- h$value$fimix
+      state$fimix_error <- h$value$fimix_error
+      state$pos <- h$value$pos
+      state$pos_error <- h$value$pos_error
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
     }
@@ -147,8 +158,10 @@ mod_run_server <- function(id, state, go_results) {
       mga <- if (isTRUE(input$mga)) list(group = input$mga_group, levels = input$mga_levels, nboot = input$nboot,
                                          nperm = input$mga_nperm, seed = input$seed, alpha = as.numeric(input$alpha),
                                          cores = input$cores)
+      fimix <- if (isTRUE(input$fimix)) list(K = seq(input$fimix_k[1], input$fimix_k[2]), nstart = input$seg_starts, seed = input$seed)
+      pos <- if (isTRUE(input$pos)) list(K = input$pos_k, nstart = input$seg_starts, seed = input$seed)
       list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
-           predict = pred, ipma = ipma, mga = mga)
+           predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos)
     }
 
     shiny::observeEvent(input$run, {
@@ -247,7 +260,8 @@ mod_results_ui <- function(id) {
 
 mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
-    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga) })
+    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga,
+                                                                                state$fimix, state$pos) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -261,7 +275,9 @@ mod_results_server <- function(id, state) {
                 r$consistent_note,
                 if (!is.null(state$predict_error)) paste("PLSpredict was not run:", state$predict_error),
                 if (!is.null(state$ipma_error)) paste("IPMA was not run:", state$ipma_error),
-                if (!is.null(state$mga_error)) paste("Multigroup analysis was not run:", state$mga_error))
+                if (!is.null(state$mga_error)) paste("Multigroup analysis was not run:", state$mga_error),
+                if (!is.null(state$fimix_error)) paste("FIMIX-PLS was not run:", state$fimix_error),
+                if (!is.null(state$pos_error)) paste("PLS-POS was not run:", state$pos_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
@@ -270,7 +286,7 @@ mod_results_server <- function(id, state) {
       d <- tables()[[input$table]]
       dt <- DT::datatable(d, rownames = FALSE, style = "auto", class = "table table-sm table-hover",
                           options = list(pageLength = 50, dom = "ftip", scrollX = TRUE))
-      num <- names(d)[vapply(d, is.numeric, TRUE)]
+      num <- names(d)[vapply(d, function(v) is.numeric(v) && any(abs(v - round(v)) > 1e-12, na.rm = TRUE), TRUE)]
       if (length(num)) dt <- DT::formatRound(dt, num, 3)
       if ("p" %in% names(d)) dt <- DT::formatStyle(dt, "p", fontWeight = DT::styleInterval(if (is.null(state$boot)) 0.05 else as.numeric(state$boot$alpha), c("bold", "normal")))
       dt
