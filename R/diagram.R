@@ -8,25 +8,30 @@
 pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
   if (!requireNamespace("visNetwork", quietly = TRUE)) stop("Package visNetwork is not installed.")
   inter <- vapply(spec$interactions, `[[`, "", "name")
-  spec <- spec_expand_interactions(spec)
+  hocs <- spec$hocs
+  hnames <- vapply(hocs, `[[`, "", "name")
+  spec <- spec_hoc_repeated(spec_expand_interactions(spec))  # draw HOCs with their LOCs
   nm <- spec_names(spec)
   f <- function(x) formatC(x, digits = digits, format = "f")
   r2 <- if (!is.null(res)) stats::setNames(res$r2$r2, res$r2$construct) else numeric()
   modes <- vapply(spec$constructs, `[[`, "", "mode")
-  ord <- pl_topo_order(spec)
   E <- spec_edges(spec)
-  # causal depth gives the left-to-right level
+  # causal depth gives the left-to-right level; LOCs always sit left of their HOC
+  L <- E
+  flip <- L$from %in% hnames & L$to %in% unlist(lapply(hocs, `[[`, "dimensions"))
+  L[flip, c("from", "to")] <- L[flip, c("to", "from")]
   depth <- stats::setNames(rep(0, length(nm)), nm)
-  for (k in ord) { p <- E$from[E$to == k]; if (length(p)) depth[k] <- max(depth[p]) + 1 }
+  for (pass in seq_along(nm)) for (k in nm) { p <- L$from[L$to == k]; if (length(p)) depth[k] <- max(depth[p]) + 1 }
   lv <- data.frame(id = nm,
                    label = ifelse(nm %in% names(r2), paste0(nm, "\nR² ", f(r2[nm])), nm),
                    shape = ifelse(nm %in% inter, "diamond", "ellipse"),
-                   group = ifelse(nm %in% inter, "Interaction", ifelse(modes == "B", "Mode B", "Mode A")),
+                   group = ifelse(nm %in% inter, "Interaction", ifelse(nm %in% hnames, "Higher-order",
+                                                                    ifelse(modes == "B", "Mode B", "Mode A"))),
                    stringsAsFactors = FALSE)
   # Fixed layout: one column per causal depth; each construct gets vertical
   # room for its indicators, which sit to its left (exogenous) or right.
   col_w <- 460; row_h <- 30
-  nind <- vapply(spec$constructs, function(k) if (k$name %in% inter || !show_indicators) 0L else length(k$indicators), 1L)
+  nind <- vapply(spec$constructs, function(k) if (k$name %in% c(inter, hnames) || !show_indicators) 0L else length(k$indicators), 1L)
   names(nind) <- nm
   room <- pmax(nind * row_h, 70) + 40
   y <- stats::setNames(numeric(length(nm)), nm)
@@ -37,11 +42,28 @@ pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
   }
   lv$x <- depth[nm] * col_w
   lv$y <- y[nm]
+  # edge labels: path coefficients; for a two-stage HOC, the stage-2 loading
+  # or weight of each LOC
+  elab <- function(from, to) {
+    if (is.null(res)) return("")
+    v <- res$paths$coef[res$paths$from == from & res$paths$to == to]
+    if (!length(v)) {
+      h <- if (from %in% hnames) from else to; d <- if (from %in% hnames) to else from
+      tab <- if (any(vapply(spec$constructs, function(k) k$name == h && k$mode == "B", TRUE))) res$outer_weights else res$outer_loadings
+      v <- tab$value[tab$construct == h & tab$indicator == d]
+    }
+    if (length(v)) f(v[1]) else ""
+  }
   edges <- data.frame(from = E$from, to = E$to, arrows = "to", width = 2, dashes = E$from %in% inter,
-                      label = if (is.null(res)) "" else f(res$paths$coef), stringsAsFactors = FALSE)
+                      label = mapply(elab, E$from, E$to, USE.NAMES = FALSE), stringsAsFactors = FALSE)
+  # an edge that skips a column is curved so it does not run through a construct
+  skip <- abs(depth[E$to] - depth[E$from]) > 1
+  edges$smooth.enabled <- skip
+  edges$smooth.type <- "curvedCW"
+  edges$smooth.roundness <- 0.25
   nodes <- lv
   if (show_indicators) {
-    ind <- do.call(rbind, lapply(Filter(function(k) !k$name %in% inter, spec$constructs), function(k) data.frame(
+    ind <- do.call(rbind, lapply(Filter(function(k) !k$name %in% c(inter, hnames), spec$constructs), function(k) data.frame(
       id = paste0("i:", k$indicators), label = k$indicators, shape = "box", group = "Indicator",
       x = depth[[k$name]] * col_w + ifelse(depth[[k$name]] == 0, -190, 175),
       y = y[[k$name]] + (seq_along(k$indicators) - (length(k$indicators) + 1) / 2) * row_h,
@@ -51,11 +73,18 @@ pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
       tab <- ifelse(ind$mode == "B", "weights", "loadings")
       mapply(function(cn, i, t) {
         d <- if (t == "weights") res$outer_weights else res$outer_loadings
-        f(d$value[d$construct == cn & d$indicator == i]) }, ind$construct, ind$indicator, tab)
+        v <- d$value[d$construct == cn & d$indicator == i]
+        # LOC indicators of a two-stage HOC come from stage 1
+        if (!length(v) && !is.null(res$hoc_stage1)) {
+          d <- if (t == "weights") res$hoc_stage1$outer_weights else res$hoc_stage1$outer_loadings
+          v <- d$value[d$construct == cn & d$indicator == i]
+        }
+        if (length(v)) f(v[1]) else "" }, ind$construct, ind$indicator, tab)
     }
     ie <- data.frame(from = ifelse(ind$mode == "B", ind$id, ind$construct),
                      to = ifelse(ind$mode == "B", ind$construct, ind$id),
-                     arrows = "to", width = 1, dashes = FALSE, label = unname(lab), stringsAsFactors = FALSE)
+                     arrows = "to", width = 1, dashes = FALSE, label = unname(lab),
+                     smooth.enabled = FALSE, smooth.type = "curvedCW", smooth.roundness = 0.25, stringsAsFactors = FALSE)
     nodes <- rbind(nodes, ind[names(lv)])
     edges <- rbind(edges, ie)
   }
@@ -67,9 +96,10 @@ pl_diagram <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) {
   visNetwork::visNetwork(nodes, edges, width = "100%") |>
     visNetwork::visGroups(groupname = "Mode A", color = list(background = "#ccfbf1", border = "#0f766e")) |>
     visNetwork::visGroups(groupname = "Mode B", color = list(background = "#fef3c7", border = "#b45309")) |>
+    visNetwork::visGroups(groupname = "Higher-order", color = list(background = "#dbeafe", border = "#1d4ed8")) |>
     visNetwork::visGroups(groupname = "Interaction", color = list(background = "#ede9fe", border = "#6d28d9")) |>
     visNetwork::visGroups(groupname = "Indicator", color = list(background = "#f8fafc", border = "#94a3b8")) |>
-    visNetwork::visEdges(font = list(size = 20, background = "white", align = "middle"), smooth = FALSE,
+    visNetwork::visEdges(font = list(size = 20, background = "white", align = "middle"),
                          color = list(color = "#475569")) |>
     visNetwork::visPhysics(enabled = FALSE) |>
     visNetwork::visInteraction(dragNodes = TRUE, zoomView = TRUE) |>

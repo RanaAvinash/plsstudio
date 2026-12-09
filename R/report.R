@@ -47,6 +47,24 @@ pl_report_tables <- function(res, boot = NULL, digits = 3) {
       value = paste(vapply(res$spec$interactions, function(it)
         sprintf("%s (two-stage; coefficient on the product of standardised scores)", it$name), ""), collapse = "; ")))
   }
+  if (!is.null(res$hoc_stage1)) {
+    s1 <- res$hoc_stage1
+    locs <- unlist(lapply(Filter(function(h) h$method != "repeated_indicators", res$spec$hocs), `[[`, "dimensions"))
+    keep <- function(d) d[d$construct %in% locs, , drop = FALSE]
+    tables[["Lower-order: outer loadings"]] <- wide(keep(s1$outer_loadings), "value")
+    tables[["Lower-order: outer weights"]] <- wide(keep(s1$outer_weights), "value")
+    tables[["Lower-order: reliability and validity"]] <- r(stats::setNames(keep(s1$reliability),
+      c("construct", "mode", "Cronbach's alpha", "rho_A", "rho_C", "AVE")))
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = "Higher-order constructs",
+      value = paste(vapply(res$spec$hocs, function(h) sprintf("%s (%s, %s) of %s", h$name, h$type,
+        gsub("_", " ", h$method), paste(h$dimensions, collapse = ", ")), ""), collapse = "; ")))
+  } else if (length(res$spec$hocs)) {
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = "Higher-order constructs",
+      value = paste(vapply(res$spec$hocs, function(h) sprintf("%s (%s, repeated indicators) of %s", h$name, h$type,
+        paste(h$dimensions, collapse = ", ")), ""), collapse = "; ")))
+  }
   order_first <- c("Overview", "Path coefficients", "Total effects", "Specific indirect effects",
                    "Total indirect effects", "Simple slopes")
   tables <- tables[c(intersect(order_first, names(tables)), setdiff(names(tables), order_first))]

@@ -34,7 +34,26 @@ pl_interaction <- function(iv, moderator, name = paste0(iv, "*", moderator),
   list(name = name, iv = iv, moderator = moderator, method = method)
 }
 
-pl_spec <- function(constructs, paths, name = "model", interactions = list()) {
+#' Higher-order construct
+#'
+#' `dimensions` are the lower-order constructs (LOCs) it is made of. A
+#' reflective HOC (mode A) reflects its LOCs; a formative HOC (mode B) is
+#' formed by them. Estimation approaches:
+#' * "disjoint_two_stage": stage 1 links the LOCs directly to the HOC's
+#'   antecedents and outcomes; stage 2 measures the HOC by the LOC scores.
+#' * "embedded_two_stage": stage 1 is the repeated indicators model;
+#'   stage 2 measures the HOC by the LOC scores.
+#' * "repeated_indicators": the HOC is measured by all LOC indicators.
+#' The LOCs take no structural paths of their own; paths go to and from
+#' the HOC.
+pl_hoc <- function(name, dimensions, type = c("reflective", "formative"),
+                   method = c("disjoint_two_stage", "embedded_two_stage", "repeated_indicators")) {
+  type <- match.arg(type); method <- match.arg(method)
+  stopifnot(is.character(name), length(name) == 1, nzchar(name), is.character(dimensions), length(dimensions) >= 2)
+  list(name = name, dimensions = unname(dimensions), type = type, method = method)
+}
+
+pl_spec <- function(constructs, paths, name = "model", interactions = list(), hocs = list()) {
   if (!is.null(constructs$name)) constructs <- list(constructs)
   # pl_path() returns a list of paths; allow a list of such lists
   flat <- list()
@@ -43,9 +62,10 @@ pl_spec <- function(constructs, paths, name = "model", interactions = list()) {
     else flat <- c(flat, p)
   }
   if (!is.null(interactions$name)) interactions <- list(interactions)
-  spec <- structure(list(name = name, version = 2L,
+  if (!is.null(hocs$name)) hocs <- list(hocs)
+  spec <- structure(list(name = name, version = 3L,
                          constructs = unname(constructs), paths = flat,
-                         interactions = unname(interactions)),
+                         interactions = unname(interactions), hocs = unname(hocs)),
                     class = "pl_spec")
   pl_validate_spec(spec)
   spec
@@ -53,8 +73,18 @@ pl_spec <- function(constructs, paths, name = "model", interactions = list()) {
 
 pl_validate_spec <- function(spec, data = NULL) {
   cn <- vapply(spec$constructs, `[[`, "", "name")
+  locs <- unlist(lapply(spec$hocs, `[[`, "dimensions"))
+  for (h in spec$hocs) {
+    bad <- setdiff(h$dimensions, cn)
+    if (length(bad)) stop("Higher-order construct ", h$name, " refers to unknown construct: ", paste(bad, collapse = ", "))
+  }
+  if (anyDuplicated(locs)) stop("A lower-order construct can belong to only one higher-order construct: ",
+                                paste(unique(locs[duplicated(locs)]), collapse = ", "))
+  for (p in spec$paths) if (any(c(p$from, p$to) %in% locs))
+    stop("Lower-order construct ", intersect(c(p$from, p$to), locs)[1],
+         " is part of a higher-order construct; draw its paths from or to the higher-order construct instead.")
   for (it in spec$interactions) {
-    bad <- setdiff(c(it$iv, it$moderator), cn)
+    bad <- setdiff(c(it$iv, it$moderator), setdiff(c(cn, vapply(spec$hocs, `[[`, "", "name")), locs))
     if (length(bad)) stop("Interaction ", it$name, " refers to unknown construct: ", paste(bad, collapse = ", "))
     if (it$iv == it$moderator) stop("Interaction ", it$name, " needs two different constructs.")
   }
@@ -73,7 +103,7 @@ pl_validate_spec <- function(spec, data = NULL) {
   # PLS-SEM needs a recursive (acyclic) structural model
   ord <- pl_topo_order(spec)
   if (is.null(ord)) stop("The structural model has a cycle; PLS-SEM needs a recursive model.")
-  linked <- unique(unlist(lapply(spec$paths, function(p) c(p$from, p$to))))
+  linked <- c(unique(unlist(lapply(spec$paths, function(p) c(p$from, p$to)))), locs)
   if (length(setdiff(nm, linked))) stop("Constructs without any path: ", paste(setdiff(nm, linked), collapse = ", "))
   for (it in spec$interactions) {
     tgt <- vapply(Filter(function(p) p$from == it$name, spec$paths), `[[`, "", "to")
@@ -118,6 +148,8 @@ pl_spec_from_json <- function(json) {
   x$constructs <- lapply(x$constructs, function(k) {
     k$indicators <- unlist(k$indicators); k })
   if (is.null(x$interactions)) x$interactions <- list()
+  if (is.null(x$hocs)) x$hocs <- list()
+  x$hocs <- lapply(x$hocs, function(h) { h$dimensions <- unlist(h$dimensions); h })
   spec <- structure(x, class = "pl_spec")
   pl_validate_spec(spec)
   spec
@@ -128,6 +160,7 @@ print.pl_spec <- function(x, ...) {
   for (k in x$constructs)
     cat(sprintf("  %-10s mode %s %-9s <- %s\n", k$name, k$mode, k$type,
                 paste(k$indicators, collapse = ", ")))
+  for (h in x$hocs) cat(sprintf("  %-10s higher-order (%s, %s) <- %s\n", h$name, h$type, h$method, paste(h$dimensions, collapse = ", ")))
   for (it in x$interactions) cat(sprintf("  %-10s interaction %s x %s (%s)\n", it$name, it$iv, it$moderator, it$method))
   for (p in x$paths) cat(sprintf("  %s -> %s\n", p$from, p$to))
   invisible(x)
@@ -139,7 +172,8 @@ spec_edges <- function(spec) {
   data.frame(from = vapply(spec$paths, `[[`, "", "from"),
              to = vapply(spec$paths, `[[`, "", "to"), stringsAsFactors = FALSE)
 }
-spec_all_names <- function(spec) c(spec_names(spec), vapply(spec$interactions, `[[`, "", "name"))
+spec_all_names <- function(spec) c(spec_names(spec), vapply(spec$hocs, `[[`, "", "name"),
+                                   vapply(spec$interactions, `[[`, "", "name"))
 
 # The model without interaction terms (stage 1 of the two-stage approach)
 spec_main_effects <- function(spec) {
@@ -156,5 +190,51 @@ spec_expand_interactions <- function(spec) {
   s$constructs <- c(spec$constructs, lapply(spec$interactions, function(it)
     c(pl_construct(it$name, it$name), list(interaction = TRUE))))
   s$interactions <- list()
+  s
+}
+
+# Repeated indicators version of the model: each HOC becomes a construct
+# measured by all its LOC indicators, linked to its LOCs by paths
+# (HOC -> LOC when reflective, LOC -> HOC when formative)
+spec_hoc_repeated <- function(spec, hocs = spec$hocs) {
+  s <- spec
+  blocks <- stats::setNames(lapply(spec$constructs, `[[`, "indicators"), spec_names(spec))
+  for (h in hocs) {
+    s$constructs <- c(s$constructs, list(c(
+      pl_construct(h$name, unname(unlist(blocks[h$dimensions])), mode = if (h$type == "formative") "B" else "A"),
+      list(hoc = TRUE))))
+    s$paths <- c(s$paths, lapply(h$dimensions, function(d)
+      if (h$type == "formative") list(from = d, to = h$name) else list(from = h$name, to = d)))
+  }
+  s$hocs <- Filter(function(h) !h$name %in% vapply(hocs, `[[`, "", "name"), spec$hocs)
+  s
+}
+
+# Disjoint stage 1: each HOC's paths are drawn to and from its LOCs instead
+spec_hoc_disjoint_stage1 <- function(spec, hocs = spec$hocs) {
+  s <- spec
+  for (h in hocs) {
+    new <- list()
+    for (p in s$paths) {
+      if (p$to == h$name) new <- c(new, lapply(h$dimensions, function(d) list(from = p$from, to = d)))
+      else if (p$from == h$name) new <- c(new, lapply(h$dimensions, function(d) list(from = d, to = p$to)))
+      else new <- c(new, list(p))
+    }
+    s$paths <- new
+  }
+  s$hocs <- Filter(function(h) !h$name %in% vapply(hocs, `[[`, "", "name"), spec$hocs)
+  s
+}
+
+# Stage 2: each HOC is measured by its LOC scores (data columns named after
+# the LOCs); the LOCs leave the model
+spec_hoc_stage2 <- function(spec, hocs = spec$hocs) {
+  s <- spec
+  locs <- unlist(lapply(hocs, `[[`, "dimensions"))
+  s$constructs <- c(Filter(function(k) !k$name %in% locs, spec$constructs),
+                    lapply(hocs, function(h) c(pl_construct(h$name, h$dimensions,
+                                                            mode = if (h$type == "formative") "B" else "A"),
+                                               list(hoc = TRUE))))
+  s$hocs <- Filter(function(h) !h$name %in% vapply(hocs, `[[`, "", "name"), spec$hocs)
   s
 }

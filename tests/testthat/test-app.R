@@ -51,3 +51,23 @@ test_that("moderation can be added in the model builder and estimated", {
     expect_length(state$interactions, 0)
   })
 })
+
+test_that("higher-order constructs can be built in the model builder", {
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99", `model-m_name` = "h")
+    add <- function(n, items, mode, k) session$setInputs(`model-c_name` = n, `model-c_ind` = items, `model-c_mode` = mode, `model-c_add` = k)
+    add("COMP", paste0("comp_", 1:3), "A", 1); add("LIKE", paste0("like_", 1:3), "A", 2); add("CUSA", "cusa", "A", 3)
+    session$setInputs(`model-h_name` = "REP", `model-h_dims` = c("COMP", "LIKE"), `model-h_type` = "reflective",
+                      `model-h_method` = "disjoint_two_stage", `model-h_add` = 1)
+    expect_length(state$hocs, 1)
+    session$setInputs(`model-p_from` = "REP", `model-p_to` = "CUSA", `model-p_add` = 1)
+    expect_s3_class(state$spec, "pl_spec")
+    session$setInputs(`run-scheme` = "path", `run-max_iter` = 3000, `run-stop` = "7",
+                      `run-missing` = "mean", `run-engine` = "native", `run-consistent` = FALSE,
+                      `run-boot` = FALSE, `run-run` = 1)
+    expect_true("Lower-order: outer loadings" %in% names(pl_report_tables(state$result)))
+    session$setInputs(`model-c_del` = 1)  # removing COMP removes REP and its path
+    expect_length(state$hocs, 0)
+    expect_length(state$paths, 0)
+  })
+})

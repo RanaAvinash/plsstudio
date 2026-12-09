@@ -22,7 +22,10 @@ pl_reference_models <- function() {
   moderation <- pl_spec(c(extended$constructs, list(A("SC", paste0("switch_", 1:4)))),
     c(extended$paths, pl_path(c("SC", "CUSA*SC"), "CUSL")),
     name = "moderation", interactions = pl_interaction("CUSA", "SC"))
-  list(simple = simple, extended = extended, moderation = moderation,
+  higher_order <- pl_spec(extended$constructs,
+    list(pl_path(c("QUAL", "PERF", "CSOR", "ATTR"), "REP"), pl_path("REP", c("CUSA", "CUSL")), pl_path("CUSA", "CUSL")),
+    name = "higher_order", hocs = pl_hoc("REP", c("COMP", "LIKE")))
+  list(simple = simple, extended = extended, moderation = moderation, higher_order = higher_order,
        redundancy_attr = red("ATTR", paste0("attr_", 1:3), "attr_global"),
        redundancy_csor = red("CSOR", paste0("csor_", 1:5), "csor_global"),
        redundancy_perf = red("PERF", paste0("perf_", 1:5), "perf_global"),
