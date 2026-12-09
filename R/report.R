@@ -4,7 +4,8 @@
 #' that the results view, the Excel export and the HTML export all show.
 
 pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga = NULL, fimix = NULL, pos = NULL,
-                             cta = NULL, copula = NULL, nca = NULL, power = NULL, cbsem = NULL, digits = 3) {
+                             cta = NULL, copula = NULL, nca = NULL, power = NULL, cbsem = NULL, gsca = NULL,
+                             digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -199,6 +200,21 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
       item = c(paste(lab, "estimator"), paste(lab, "missing values"), paste(lab, "observations"), paste(lab, "standard errors")),
       value = c(cbsem$estimator, cbsem$missing, cbsem$n,
                 if (cbsem$se == "bootstrap") sprintf("bootstrap (%d)", cbsem$nboot) else "standard")))
+  }
+  if (!is.null(gsca)) {
+    bn <- function(d) { names(d)[names(d) == "boot_mean"] <- "bootstrap mean"; names(d)[names(d) == "lower"] <- "CI low"
+                        names(d)[names(d) == "upper"] <- "CI up"; d }
+    tables[["GSCA: model fit"]] <- r(bn(gsca$fit))
+    tables[["GSCA: path coefficients"]] <- r(bn(gsca$paths))
+    tables[["GSCA: weights"]] <- r(bn(gsca$weights))
+    tables[["GSCA: loadings"]] <- r(bn(gsca$loadings))
+    tables[["GSCA: R-square"]] <- r(gsca$r2)
+    tables[["GSCA: total effects"]] <- r(bn(gsca$total_effects))
+    if (!is.null(gsca$reliability)) tables[["GSCA: reliability and validity"]] <- r(stats::setNames(gsca$reliability,
+      c("construct", "Cronbach's alpha", "composite reliability (rho_c)", "AVE")))
+    tables[["GSCA: construct correlations"]] <- mat(gsca$latent_cor, "construct")
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("GSCA iterations", "GSCA bootstrap subsamples"), value = c(gsca$iterations, gsca$nboot)))
   }
   if (!is.null(power)) {
     nice <- function(d, map) { names(d) <- ifelse(names(d) %in% names(map), map[names(d)], names(d)); d }

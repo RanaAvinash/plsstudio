@@ -19,7 +19,7 @@ app_ui <- function() {
 app_server <- function(input, output, session) {
   state <- shiny::reactiveValues(data = NULL, data_name = NULL, missing_value = NA, example = FALSE,
                                  constructs = list(), paths = list(), interactions = list(), hocs = list(), spec = NULL,
-                                 result = NULL, boot = NULL, shown_job = NULL, shown_label = NULL, predict = NULL, predict_error = NULL, ipma = NULL, ipma_error = NULL, mga = NULL, mga_error = NULL, fimix = NULL, fimix_error = NULL, pos = NULL, pos_error = NULL, cta = NULL, cta_error = NULL, copula = NULL, copula_error = NULL, nca = NULL, nca_error = NULL, power = NULL, power_error = NULL, cbsem = NULL, cbsem_error = NULL)
+                                 result = NULL, boot = NULL, shown_job = NULL, shown_label = NULL, predict = NULL, predict_error = NULL, ipma = NULL, ipma_error = NULL, mga = NULL, mga_error = NULL, fimix = NULL, fimix_error = NULL, pos = NULL, pos_error = NULL, cta = NULL, cta_error = NULL, copula = NULL, copula_error = NULL, nca = NULL, nca_error = NULL, power = NULL, power_error = NULL, cbsem = NULL, cbsem_error = NULL, gsca = NULL, gsca_error = NULL)
   mod_data_server("data", state)
   mod_model_server("model", state)
   mod_run_server("run", state, go_results = function() bslib::nav_select("main", "results", session = session))

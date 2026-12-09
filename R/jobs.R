@@ -12,14 +12,14 @@
 #'   (group, levels, nboot, nperm, seed, alpha, cores), `fimix` (K, nstart,
 #'   seed), `pos` (K, nstart, seed), `cta` and `copula` (nboot, alpha, seed),
 #'   `nca` (arguments of `pl_nca()`), `power` (arguments of `pl_power()`)
-#'   and `cbsem` (arguments of `pl_cbsem()`).
+#'   `cbsem` (arguments of `pl_cbsem()`) and `gsca` (arguments of `pl_gsca()`).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   # Share of the progress bar for each heavy stage that will run
   heavy <- c(boot = !is.null(job$boot), predict = !is.null(job$predict), mga = !is.null(job$mga),
              fimix = !is.null(job$fimix), pos = !is.null(job$pos), cta = !is.null(job$cta),
              copula = !is.null(job$copula), nca = !is.null(job$nca),
-             cbsem = !is.null(job$cbsem))
+             cbsem = !is.null(job$cbsem), gsca = !is.null(job$gsca))
   share <- if (any(heavy)) 0.95 / sum(heavy) else 0
   at <- 0.05
   stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
@@ -88,6 +88,12 @@ pl_run_job <- function(job, progress = NULL) {
     if (!is.character(cbsem)) cbsem$lavaan <- NULL
     p(1)
   }
+  gsca <- NULL
+  if (!is.null(job$gsca)) {
+    p <- stage("GSCA")
+    gsca <- attempt(do.call(pl_gsca, c(list(job$spec, job$data, job$settings, progress = p), job$gsca)))
+    if (!is.character(gsca)) gsca$scores <- NULL
+  }
   power <- NULL
   if (!is.null(job$power))
     power <- attempt(do.call(pl_power, c(list(job$spec, job$data, job$settings, engine = job$engine), job$power)))
@@ -105,7 +111,7 @@ pl_run_job <- function(job, progress = NULL) {
        fimix = val(fimix), fimix_error = err(fimix), pos = val(pos), pos_error = err(pos),
        cta = val(cta), cta_error = err(cta), copula = val(copula), copula_error = err(copula),
        nca = val(nca), nca_error = err(nca), power = val(power), power_error = err(power),
-       cbsem = val(cbsem), cbsem_error = err(cbsem))
+       cbsem = val(cbsem), cbsem_error = err(cbsem), gsca = val(gsca), gsca_error = err(gsca))
 }
 
 #' Start a calculation in a background R process
@@ -192,6 +198,7 @@ job_summary <- function(job) {
          if (!is.null(job$copula)) ", Gaussian copulas" else "",
          if (!is.null(job$nca)) paste0(", NCA on ", job$nca$target) else "",
          if (!is.null(job$power)) ", power" else "",
+         if (!is.null(job$gsca)) ", GSCA" else "",
          if (!is.null(job$cbsem)) paste0(", ", if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " (", job$cbsem$estimator, ")") else "")
 }
 
