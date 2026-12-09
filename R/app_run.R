@@ -4,13 +4,23 @@ mod_run_ui <- function(id) {
   ns <- shiny::NS(id)
   bslib::layout_columns(
     col_widths = c(4, 4, 4),
-    bslib::card(bslib::card_header("PLS-SEM algorithm"),
+    shiny::div(bslib::card(bslib::card_header("PLS-SEM algorithm"),
       shiny::selectInput(ns("scheme"), "Weighting scheme", c("Path" = "path", "Factorial" = "factorial", "Centroid" = "centroid")),
       shiny::numericInput(ns("max_iter"), "Maximum iterations", 3000, min = 10, step = 100),
       shiny::selectInput(ns("stop"), "Stop criterion", c("1e-7" = 7, "1e-6" = 6, "1e-5" = 5, "1e-8" = 8), selected = 7),
       shiny::selectInput(ns("missing"), "Missing values", c("Mean replacement" = "mean", "Casewise deletion" = "casewise")),
       shiny::selectInput(ns("engine"), "Engine", c("Native" = "native", "seminr" = "seminr", "cSEM" = "cSEM")),
       shiny::checkboxInput(ns("consistent"), "Consistent PLS (PLSc) for mode A constructs", FALSE)),
+    bslib::card(bslib::card_header("Importance-performance map (IPMA)"),
+      shiny::checkboxInput(ns("ipma"), "Run IPMA", FALSE),
+      shiny::selectInput(ns("ipma_target"), "Target construct", choices = NULL),
+      shiny::selectInput(ns("ipma_pred"), "Predecessors", c("All direct and indirect" = "all", "Direct only" = "direct")),
+      shiny::radioButtons(ns("ipma_range"), "Indicator ranges", c("Observed minimum and maximum" = "observed", "Fixed scale" = "fixed")),
+      shiny::conditionalPanel(sprintf("input['%s'] == 'fixed'", ns("ipma_range")),
+        shiny::div(class = "d-flex gap-2",
+          shiny::numericInput(ns("ipma_min"), "Scale minimum", 1),
+          shiny::numericInput(ns("ipma_max"), "Scale maximum", 7))),
+      shiny::helpText("Set the theoretical range (for example 1 to 7) whenever all indicators share one."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -69,6 +79,13 @@ mod_run_server <- function(id, state, go_results) {
       else if (is.null(state$spec)) shiny::p(class = "text-warning", "Build a model first.")
       else shiny::p(class = "text-success", sprintf("Ready: %s on %s.", state$spec$name, state$data_name))
     })
+    shiny::observe({
+      s <- state$spec
+      endo <- if (is.null(s)) character() else unique(vapply(s$paths, `[[`, "", "to"))
+      sel <- shiny::isolate(input$ipma_target)
+      shiny::updateSelectInput(session, "ipma_target", choices = endo,
+                               selected = if (isTRUE(sel %in% endo)) sel else utils::tail(endo, 1))
+    })
     jobs <- list()            # job handles, newest first (plain list; `tick` signals changes)
     tick <- shiny::reactiveVal(0)
     bump <- function() tick(tick() + 1)
@@ -79,6 +96,8 @@ mod_run_server <- function(id, state, go_results) {
       state$boot <- h$value$boot
       state$predict <- h$value$predict
       state$predict_error <- h$value$predict_error
+      state$ipma <- h$value$ipma
+      state$ipma_error <- h$value$ipma_error
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
     }
@@ -95,7 +114,13 @@ mod_run_server <- function(id, state, go_results) {
                                            seed = input$seed, cores = input$cores)
       pred <- if (isTRUE(input$predict)) list(folds = input$p_folds, reps = input$p_reps, approach = input$p_approach,
                                               seed = input$seed, alternative = input$p_alt)
-      list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot, predict = pred)
+      ipma <- if (isTRUE(input$ipma)) {
+        fixed <- identical(input$ipma_range, "fixed")
+        list(target = input$ipma_target, predecessors = input$ipma_pred,
+             scale_min = if (fixed) input$ipma_min, scale_max = if (fixed) input$ipma_max)
+      }
+      list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
+           predict = pred, ipma = ipma)
     }
 
     shiny::observeEvent(input$run, {
@@ -186,6 +211,7 @@ mod_results_ui <- function(id) {
     bslib::card(full_screen = TRUE, min_height = 460, bslib::card_header(shiny::textOutput(ns("title"), inline = TRUE)),
                 DT::DTOutput(ns("tab"))),
     shiny::uiOutput(ns("slopes_card")),
+    shiny::uiOutput(ns("ipma_card")),
     bslib::card(full_screen = TRUE, bslib::card_header("Model with estimates"),
                 visNetwork::visNetworkOutput(ns("diagram"), height = "640px"))
   )
@@ -193,7 +219,7 @@ mod_results_ui <- function(id) {
 
 mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
-    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict) })
+    tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -205,7 +231,8 @@ mod_results_server <- function(id, state) {
       msgs <- c(if (!is.null(state$shown_label)) paste0("Showing: ", state$shown_label, "."),
                 if (!r$converged) "The algorithm did not converge. Raise the maximum iterations or check the model.",
                 r$consistent_note,
-                if (!is.null(state$predict_error)) paste("PLSpredict was not run:", state$predict_error))
+                if (!is.null(state$predict_error)) paste("PLSpredict was not run:", state$predict_error),
+                if (!is.null(state$ipma_error)) paste("IPMA was not run:", state$ipma_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
@@ -223,6 +250,14 @@ mod_results_server <- function(id, state) {
     output$slopes_card <- shiny::renderUI({
       shiny::req(state$result, !is.null(state$result$simple_slopes), input$table == "Simple slopes")
       bslib::card(bslib::card_header("Simple slope analysis"), shiny::plotOutput(session$ns("slopes"), height = "380px"))
+    })
+    output$ipma_card <- shiny::renderUI({
+      shiny::req(state$ipma, isTRUE(startsWith(input$table, "IPMA")))
+      bslib::card(bslib::card_header("Importance-performance map"), shiny::plotOutput(session$ns("ipma_plot"), height = "460px"))
+    })
+    output$ipma_plot <- shiny::renderPlot({
+      shiny::req(state$ipma)
+      pl_plot_ipma(state$ipma, if (identical(input$table, "IPMA: indicators")) "indicators" else "constructs")
     })
     output$slopes <- shiny::renderPlot({ shiny::req(state$result$simple_slopes); pl_plot_slopes(state$result$simple_slopes) })
     output$xlsx <- shiny::downloadHandler(
