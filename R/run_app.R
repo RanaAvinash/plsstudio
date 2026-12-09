@@ -18,7 +18,7 @@ app_ui <- function() {
 
 app_server <- function(input, output, session) {
   state <- shiny::reactiveValues(data = NULL, data_name = NULL, missing_value = NA, example = FALSE,
-                                 constructs = list(), paths = list(), interactions = list(), spec = NULL,
+                                 constructs = list(), paths = list(), interactions = list(), hocs = list(), spec = NULL,
                                  result = NULL, boot = NULL)
   mod_data_server("data", state)
   mod_model_server("model", state)

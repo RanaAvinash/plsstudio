@@ -24,6 +24,10 @@ pl_estimate <- function(spec, data, settings = pl_settings(), engine = "seminr")
   res$spec <- spec
   res$spec_estimated <- core$spec
   res$native <- fit$native
+  if (!is.null(core$hoc_stage1)) {
+    res$hoc_stage1 <- pl_assess(core$hoc_stage1$spec, core$hoc_stage1$fit)
+    res$hoc_stage1_iterations <- core$hoc_stage1$fit$iterations
+  }
   if (length(spec$interactions)) {
     res$stage1_iterations <- core$stage1$iterations
     res$simple_slopes <- simple_slopes(spec, res$paths)
@@ -44,6 +48,41 @@ run_engine <- function(spec, X, settings, engine) {
 # product of the standardised stage-1 scores of its two constructs, and
 # enters stage 2 as a single-indicator construct.
 fit_core <- function(spec, X, settings, engine, light = FALSE) {
+  hoc_stage1 <- NULL
+  if (length(spec$hocs)) {
+    h <- resolve_hocs(spec, X, settings, engine)
+    spec <- h$spec; X <- h$X; hoc_stage1 <- h$stage1
+  }
+  out <- fit_core_interactions(spec, X, settings, engine, light)
+  out$hoc_stage1 <- hoc_stage1
+  out
+}
+
+# Turn higher-order constructs into an ordinary model (and data)
+resolve_hocs <- function(spec, X, settings, engine) {
+  ri <- Filter(function(h) h$method == "repeated_indicators", spec$hocs)
+  ts <- Filter(function(h) h$method != "repeated_indicators", spec$hocs)
+  if (length(ri)) spec <- spec_hoc_repeated(spec, ri)
+  stage1 <- NULL
+  if (length(ts)) {
+    emb <- Filter(function(h) h$method == "embedded_two_stage", ts)
+    dis <- Filter(function(h) h$method == "disjoint_two_stage", ts)
+    s1 <- spec
+    if (length(emb)) s1 <- spec_hoc_repeated(s1, emb)
+    if (length(dis)) s1 <- spec_hoc_disjoint_stage1(s1, dis)
+    s1 <- spec_main_effects(s1)
+    f1 <- run_engine(s1, X, settings, engine)
+    locs <- unlist(lapply(ts, `[[`, "dimensions"))
+    clash <- intersect(locs, names(X))
+    if (length(clash)) stop("Data columns have the same names as lower-order constructs: ", paste(clash, collapse = ", "))
+    for (d in locs) X[[d]] <- f1$scores[, d]
+    stage1 <- list(spec = s1, fit = f1)
+    spec <- spec_hoc_stage2(spec, ts)
+  }
+  list(spec = spec, X = X, stage1 = stage1)
+}
+
+fit_core_interactions <- function(spec, X, settings, engine, light = FALSE) {
   if (!length(spec$interactions)) {
     fit <- run_engine(spec, X, settings, engine)
     return(list(res = pl_assess(spec, fit, light), fit = fit, spec = spec))
@@ -157,7 +196,7 @@ pl_assess <- function(spec, fit, light = FALSE) {
   }
   eff <- structural_effects(paths, nm)
   total <- eff$total; indirect <- eff$indirect; total_indirect <- eff$total_indirect
-  inter <- vapply(spec$constructs, function(k) isTRUE(k$interaction), TRUE)
+  inter <- vapply(spec$constructs, function(k) isTRUE(k$interaction) || isTRUE(k$hoc), TRUE)
 
   if (light) {
     return(list(outer_weights = weights, outer_loadings = loadings, paths = paths, r2 = r2,

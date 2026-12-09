@@ -7,3 +7,9 @@ moderation_model <- local({
           c(m$paths, pl_path(c("SC", "CUSA*SC"), "CUSL")),
           name = "moderation", interactions = pl_interaction("CUSA", "SC"))
 })
+hoc_model <- function(method, type = "reflective") {
+  m <- models$extended
+  pl_spec(m$constructs,
+          list(pl_path(c("QUAL", "PERF", "CSOR", "ATTR"), "REP"), pl_path("REP", c("CUSA", "CUSL")), pl_path("CUSA", "CUSL")),
+          name = method, hocs = pl_hoc("REP", c("COMP", "LIKE"), type, method))
+}

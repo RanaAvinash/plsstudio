@@ -2,23 +2,32 @@
 
 engine_csem <- function(spec, X, settings) {
   if (!requireNamespace("cSEM", quietly = TRUE)) stop("Package cSEM is not installed.")
-  # cSEM reads lavaan syntax, so names such as "CUSA*SC" are renamed for the
-  # call and mapped back afterwards
-  safe <- function(x) make.unique(gsub("[^A-Za-z0-9_.]", "_", x), sep = "_")
-  cn <- spec_names(spec); cs <- safe(cn)
-  ind <- names(X); is <- safe(ind)
-  if (identical(cn, cs) && identical(ind, is)) return(engine_csem_raw(spec, X, settings))
-  is <- paste0("x_", is)  # keep indicator names apart from construct names
-  rc <- stats::setNames(cs, cn); ri <- stats::setNames(is, ind)
+  # cSEM reads lavaan syntax and allows each indicator in one block only.
+  # When names are not syntax-safe (such as "CUSA*SC") or an indicator is
+  # repeated (repeated indicators for higher-order constructs), every
+  # construct and indicator is renamed (and repeated columns copied) for the
+  # call, and the results are mapped back.
+  cn <- spec_names(spec)
+  ind <- unlist(lapply(spec$constructs, `[[`, "indicators"))
+  ok <- function(x) all(grepl("^[A-Za-z][A-Za-z0-9_.]*$", x))
+  if (ok(cn) && ok(ind) && !anyDuplicated(ind)) return(engine_csem_raw(spec, X, settings))
+  if (settings$consistent) stop("Consistent PLS in the cSEM engine needs plain construct and indicator names; use seminr.")
   s2 <- spec
-  s2$constructs <- lapply(spec$constructs, function(k) { k$name <- rc[[k$name]]; k$indicators <- unname(ri[k$indicators]); k })
+  X2 <- list()
+  for (j in seq_along(spec$constructs)) {
+    k <- spec$constructs[[j]]
+    new <- sprintf("x%d_%d", j, seq_along(k$indicators))
+    for (i in seq_along(new)) X2[[new[i]]] <- X[[k$indicators[i]]]
+    s2$constructs[[j]]$name <- sprintf("c%d", j)
+    s2$constructs[[j]]$indicators <- new
+  }
+  rc <- stats::setNames(sprintf("c%d", seq_along(cn)), cn)
   s2$paths <- lapply(spec$paths, function(p) list(from = rc[[p$from]], to = rc[[p$to]]))
-  X2 <- X; names(X2) <- is
-  fit <- engine_csem_raw(s2, X2, settings)
+  fit <- engine_csem_raw(s2, as.data.frame(X2), settings)
   fit$weights <- stats::setNames(lapply(seq_along(cn), function(j) {
-    v <- fit$weights[[cs[j]]]; names(v) <- spec$constructs[[j]]$indicators; v }), cn)
+    v <- fit$weights[[rc[[j]]]]; names(v) <- spec$constructs[[j]]$indicators; v }), cn)
   colnames(fit$scores) <- cn
-  colnames(fit$data_std) <- ind
+  fit$data_std <- scale(as.matrix(X))
   fit
 }
 
