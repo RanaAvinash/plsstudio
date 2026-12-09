@@ -6,7 +6,8 @@
 #' @param job a list with `spec`, `data`, `settings`, `engine`, and
 #'   optionally `boot` (a list of `pl_bootstrap()` arguments: nboot, ci,
 #'   alpha, seed, cores) and `boot_spec` (the spec to bootstrap, if it
-#'   differs from `spec`, e.g. for PLSc).
+#'   differs from `spec`, e.g. for PLSc), and `predict` (a list of
+#'   `pl_predict()` arguments: folds, reps, approach, seed, alternative).
 pl_run_job <- function(job, progress = NULL) {
   prog <- function(f, msg = NULL) if (!is.null(progress)) progress(f, msg)
   prog(0, "Estimating the model")
@@ -18,10 +19,23 @@ pl_run_job <- function(job, progress = NULL) {
     boot <- pl_bootstrap(if (is.null(job$boot_spec)) job$spec else job$boot_spec, job$data, job$settings,
                          nboot = b$nboot, ci = b$ci, alpha = b$alpha, seed = b$seed,
                          cores = b$cores, engine = "native",
-                         progress = function(f) prog(0.05 + 0.95 * f))
+                         progress = function(f) prog(0.05 + (if (is.null(job$predict)) 0.95 else 0.55) * f))
   }
+  pred <- NULL
+  if (!is.null(job$predict)) {
+    a <- job$predict
+    start <- if (is.null(job$boot)) 0.05 else 0.6
+    prog(start, sprintf("PLSpredict: %d folds x %d repetitions", a$folds, a$reps))
+    pred <- tryCatch(pl_predict(job$spec, job$data, job$settings, folds = a$folds, reps = a$reps,
+                       approach = a$approach, seed = a$seed, cvpat = TRUE,
+                       cvpat_alternative = a$alternative, engine = "native",
+                       progress = function(f) prog(start + (1 - start) * f)),
+                     error = function(e) conditionMessage(e))
+  }
+  pred_error <- if (is.character(pred)) pred
+  if (is.character(pred)) pred <- NULL
   prog(1, "Done")
-  list(result = res, boot = boot)
+  list(result = res, boot = boot, predict = pred, predict_error = pred_error)
 }
 
 #' Start a calculation in a background R process
@@ -98,7 +112,8 @@ job_summary <- function(job) {
   s <- job$settings
   paste0(job$engine, ", ", s$weighting_scheme, " scheme",
          if (isTRUE(s$consistent)) ", PLSc" else "",
-         if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "")
+         if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "",
+         if (!is.null(job$predict)) sprintf(", PLSpredict %dx%d", job$predict$folds, job$predict$reps) else "")
 }
 
 job_error_message <- function(e) {

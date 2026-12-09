@@ -3,7 +3,7 @@
 #' Turns a result (and optional bootstrap) into the named list of tables
 #' that the results view, the Excel export and the HTML export all show.
 
-pl_report_tables <- function(res, boot = NULL, digits = 3) {
+pl_report_tables <- function(res, boot = NULL, predict = NULL, digits = 3) {
   r <- function(d) { num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   mat <- function(m, first = "") { d <- as.data.frame(m, check.names = FALSE); d <- cbind(stats::setNames(data.frame(rownames(m)), first), d); rownames(d) <- NULL; r(d) }
   wide <- function(d, val) {
@@ -92,6 +92,27 @@ pl_report_tables <- function(res, boot = NULL, digits = 3) {
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = c("Bootstrap subsamples", "Valid subsamples", "Confidence interval", "Seed"),
       value = c(boot$nboot, boot$valid, lab, format(boot$seed))))
+  }
+  if (!is.null(predict)) {
+    it <- predict$items
+    tables[["PLSpredict: indicators"]] <- r(data.frame(
+      construct = it$construct, indicator = it$indicator, `Q2predict` = it$q2_predict,
+      `PLS-SEM RMSE` = it$pls_rmse, `PLS-SEM MAE` = it$pls_mae, `PLS-SEM MAPE` = it$pls_mape,
+      `LM RMSE` = it$lm_rmse, `LM MAE` = it$lm_mae, `LM MAPE` = it$lm_mape,
+      `RMSE PLS-SEM - LM` = it$rmse_diff, `MAE PLS-SEM - LM` = it$mae_diff, check.names = FALSE))
+    tables[["PLSpredict: constructs"]] <- r(stats::setNames(predict$constructs, c("construct", "Q2predict", "RMSE", "MAE")))
+    if (!is.null(predict$cvpat)) {
+      cv <- predict$cvpat
+      tables[["CVPAT"]] <- r(data.frame(benchmark = cv$benchmark, construct = cv$construct,
+        `PLS-SEM loss` = cv$pls_loss, `Benchmark loss` = cv$benchmark_loss,
+        `Average loss difference` = cv$loss_difference, t = cv$t, p = cv$p, check.names = FALSE))
+    }
+    tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
+      item = c("PLSpredict folds", "PLSpredict repetitions", "PLSpredict approach", "CVPAT test"),
+      value = c(predict$folds, predict$reps,
+                if (predict$approach == "EA") "earliest antecedents" else "direct antecedents",
+                if (is.null(predict$cvpat)) "not run" else if (predict$cvpat_alternative == "greater")
+                  "one-sided (PLS-SEM loss smaller)" else "two-sided")))
   }
   tables
 }
