@@ -1,6 +1,6 @@
 # pathlab (working name)
 
-An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's analyses and options with its own interface. This repository is at **step 2 of 4: core app**. Step 1 (foundations and validation) is done.
+An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's analyses and options with its own interface. Steps 1 (foundations and validation) and 2 (core app) of 4 are done; step 3 (advanced modules) is next.
 
 ## What works now
 
@@ -9,7 +9,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Three engines behind one call** (`pl_estimate(spec, data, settings, engine)`): `native` (own implementation of the PLS algorithm), `seminr` and `cSEM`. All return the same result tables.
 - **Assessment**: outer weights and loadings, cross-loadings, paths, R2 and adjusted R2, f2, inner and outer VIF, total effects, alpha, rhoA, rhoC, AVE, HTMT, Fornell-Larcker.
 - **Mediation**: specific indirect effects (every path through one or more mediators) and total indirect effects, bootstrapped.
-- **Moderation** (`pl_interaction`): two-stage interaction terms, simple slopes and a simple slope plot. The interaction coefficient is reported for the product of standardised scores, as in SEMinR and Hair et al. (2021).
+- **Moderation** (`pl_interaction`): interaction terms built with the two-stage approach (default, as in SmartPLS 4), product indicators (standardized, mean-centered or unstandardized products) or orthogonalizing; simple slopes and a simple slope plot. Coefficients are reported on the scale of the product term, as in SEMinR and Hair et al. (2021). Product-indicator and orthogonal results match SEMinR in all three engines.
 - **Higher-order constructs** (`pl_hoc`): reflective or formative, estimated with the disjoint two-stage, embedded two-stage or repeated indicators approach. Lower-order measurement results are reported from stage 1.
 - **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers.
 - **Background calculations** (`pl_job_start`, `pl_job_poll`, `pl_job_cancel`, `pl_job_wait`, `pl_run_job`): estimation and bootstrapping run in a separate R process, so the app stays usable. Several runs can go at once, each with progress and a Cancel button, and any finished run can be opened in Results.
@@ -29,6 +29,7 @@ Four tabs: **Data** (CSV, Excel, SPSS or Stata import, missing-value code, indic
 ![Simple slopes](docs/simple-slopes.png)
 ![Higher-order construct](docs/higher-order.png)
 ![Background calculations](docs/calculations.png)
+![Interaction term methods](docs/interaction-methods.png)
 
 ## Quick start in R
 
@@ -63,6 +64,6 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 
 R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testthat, shiny, bslib.
 
-## Still to come in step 2
+## Next
 
-Product-indicator and orthogonalising interaction methods. Then step 3 starts with PLSpredict and CVPAT.
+Step 2 (core app) is complete. Step 3 starts with PLSpredict and CVPAT.

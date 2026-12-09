@@ -31,10 +31,15 @@ mod_model_ui <- function(id) {
           shiny::actionButton(ns("h_add"), "Add higher-order construct", class = "btn-primary w-100"),
           shiny::uiOutput(ns("h_list"))),
         bslib::accordion_panel("Moderation",
-          shiny::helpText("Adds an interaction term (two-stage approach) and its paths to the outcome."),
+          shiny::helpText("Adds an interaction term and its paths to the outcome."),
           shiny::selectInput(ns("i_iv"), "Independent construct", choices = NULL),
           shiny::selectInput(ns("i_mod"), "Moderator", choices = NULL),
           shiny::selectInput(ns("i_out"), "Outcome", choices = NULL),
+          shiny::selectInput(ns("i_method"), "Interaction term", c("Two-stage (default)" = "two_stage",
+            "Product indicator" = "product_indicator", "Orthogonalizing" = "orthogonal")),
+          shiny::conditionalPanel(sprintf("input['%s'] == 'product_indicator'", ns("i_method")),
+            shiny::selectInput(ns("i_product"), "Product term generation", c("Standardized" = "standardized",
+              "Mean-centered" = "mean_centered", "Unstandardized" = "unstandardized"))),
           shiny::actionButton(ns("i_add"), "Add interaction term", class = "btn-primary w-100"),
           shiny::uiOutput(ns("i_list"))),
         bslib::accordion_panel("Model file",
@@ -106,7 +111,7 @@ mod_model_server <- function(id, state) {
       shiny::tags$ul(class = "list-unstyled mt-3", lapply(seq_along(state$paths), function(i) {
         p <- state$paths[[i]]
         shiny::tags$li(class = "d-flex justify-content-between mb-1",
-          shiny::span(p$from, "→", p$to),
+          shiny::span(p$from, "\u2192", p$to),
           shiny::actionLink(ns(paste0("p_del_", i)), "remove",
                             onclick = sprintf("Shiny.setInputValue('%s', %d, {priority: 'event'})", ns("p_del"), i)))
       }))
@@ -156,7 +161,8 @@ mod_model_server <- function(id, state) {
       if (!isTRUE(nzchar(iv)) || !isTRUE(nzchar(mo)) || !isTRUE(nzchar(out))) return()
       if (length(unique(c(iv, mo, out))) < 3)
         return(shiny::showNotification("Pick three different constructs.", type = "warning"))
-      it <- pl_interaction(iv, mo)
+      it <- pl_interaction(iv, mo, method = if (is.null(input$i_method)) "two_stage" else input$i_method,
+                           product = if (is.null(input$i_product)) "standardized" else input$i_product)
       if (it$name %in% vapply(state$interactions, `[[`, "", "name"))
         return(shiny::showNotification("That interaction term already exists.", type = "warning"))
       state$interactions <- c(state$interactions, list(it))
@@ -169,7 +175,7 @@ mod_model_server <- function(id, state) {
       shiny::tags$ul(class = "list-unstyled mt-3", lapply(seq_along(state$interactions), function(i) {
         it <- state$interactions[[i]]
         shiny::tags$li(class = "d-flex justify-content-between mb-1",
-          shiny::span(shiny::strong(it$name), " (two-stage)"),
+          shiny::span(shiny::strong(it$name), paste0(" (", interaction_method_label(it), ")")),
           shiny::actionLink(ns(paste0("i_del_", i)), "remove",
                             onclick = sprintf("Shiny.setInputValue('%s', %d, {priority: 'event'})", ns("i_del"), i)))
       }))

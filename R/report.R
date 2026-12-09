@@ -45,7 +45,9 @@ pl_report_tables <- function(res, boot = NULL, digits = 3) {
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = "Interaction terms",
       value = paste(vapply(res$spec$interactions, function(it)
-        sprintf("%s (two-stage; coefficient on the product of standardised scores)", it$name), ""), collapse = "; ")))
+        sprintf("%s (%s; coefficient on the %s)", it$name, interaction_method_label(it),
+                if (is.null(it$method) || it$method == "two_stage") "product of standardised scores"
+                else "scale of the product indicators"), ""), collapse = "; ")))
   }
   if (!is.null(res$hoc_stage1)) {
     s1 <- res$hoc_stage1
