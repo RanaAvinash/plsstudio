@@ -48,7 +48,12 @@ mod_run_ui <- function(id) {
       shiny::checkboxInput(ns("cb_mean"), "Estimate mean structure", FALSE),
       shiny::checkboxInput(ns("cb_formative"), "Estimate formative (mode B) constructs as reflective", FALSE),
       shiny::checkboxInput(ns("cb_boot"), "Bootstrap standard errors (subsamples and seed from Bootstrapping)", FALSE),
-      shiny::helpText("Common factor model estimated with lavaan. Formative constructs and interaction terms need PLS-SEM."))),
+      shiny::helpText("Common factor model estimated with lavaan. Formative constructs and interaction terms need PLS-SEM.")),
+    bslib::card(bslib::card_header("GSCA"),
+      shiny::checkboxInput(ns("gsca"), "Run generalized structured component analysis (GSCA)", FALSE),
+      shiny::checkboxInput(ns("gsca_boot"), "Bootstrap inference (subsamples, significance level and seed from Bootstrapping)", TRUE),
+      shiny::numericInput(ns("gsca_iter"), "Maximum iterations", 3000, min = 10, step = 100),
+      shiny::helpText("Mode A constructs get loadings in the criterion (reflective), mode B constructs do not (formative). Starting weights +1, stop criterion 1e-7."))),
     shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
@@ -172,7 +177,7 @@ mod_run_server <- function(id, state, go_results) {
       state$pos <- h$value$pos
       state$pos_error <- h$value$pos_error
       for (k in c("cta", "cta_error", "copula", "copula_error", "nca", "nca_error", "power", "power_error",
-                  "cbsem", "cbsem_error"))
+                  "cbsem", "cbsem_error", "gsca", "gsca_error"))
         state[[k]] <- h$value[[k]]
       state$shown_job <- h$id
       state$shown_label <- sprintf("%s (%s, started %s)", h$label, h$summary, format(h$started, "%H:%M:%S"))
@@ -211,6 +216,8 @@ mod_run_server <- function(id, state, go_results) {
                   bottleneck = input$nca_bottleneck, alpha = as.numeric(input$alpha), seed = input$seed,
                   scale_min = if (fixed) input$ipma_min, scale_max = if (fixed) input$ipma_max)
            },
+           gsca = if (isTRUE(input$gsca)) list(nboot = if (isTRUE(input$gsca_boot)) input$nboot else 0,
+             alpha = as.numeric(input$alpha), seed = input$seed, max_iter = input$gsca_iter),
            cbsem = if (isTRUE(input$cbsem)) list(cfa = identical(input$cb_model, "cfa"), estimator = input$cb_estimator,
              missing = input$cb_missing, formative = if (isTRUE(input$cb_formative)) "reflective" else "stop",
              meanstructure = isTRUE(input$cb_mean), max_iter = input$cb_iter,
@@ -319,7 +326,8 @@ mod_results_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
     tables <- shiny::reactive({ shiny::req(state$result); pl_report_tables(state$result, state$boot, state$predict, state$ipma, state$mga,
                                                                                 state$fimix, state$pos, state$cta, state$copula,
-                                                                                state$nca, state$power, state$cbsem) })
+                                                                                state$nca, state$power, state$cbsem,
+                                                                                state$gsca) })
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
@@ -340,7 +348,8 @@ mod_results_server <- function(id, state) {
                 if (!is.null(state$copula_error)) paste("The Gaussian copula test was not run:", state$copula_error),
                 if (!is.null(state$nca_error)) paste("NCA was not run:", state$nca_error),
                 if (!is.null(state$power_error)) paste("The power analysis was not run:", state$power_error),
-                if (!is.null(state$cbsem_error)) paste("CB-SEM was not run:", state$cbsem_error))
+                if (!is.null(state$cbsem_error)) paste("CB-SEM was not run:", state$cbsem_error),
+                if (!is.null(state$gsca_error)) paste("GSCA was not run:", state$gsca_error))
       if (length(msgs)) shiny::div(class = "alert alert-info py-2", paste(msgs, collapse = " "))
     })
     output$title <- shiny::renderText(input$table)
