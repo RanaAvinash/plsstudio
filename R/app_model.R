@@ -51,16 +51,225 @@ mod_model_ui <- function(id) {
       )
     ),
     bslib::card(full_screen = TRUE,
-      bslib::card_header("Path model"),
+      bslib::card_header(class = "d-flex justify-content-between align-items-center flex-wrap gap-2",
+        shiny::span("Path model"),
+        shiny::div(class = "btn-group btn-group-sm", role = "group",
+          shiny::tags$button(id = paste0(ns("diagram"), "_connect"), type = "button", class = "btn btn-outline-primary",
+                             onclick = sprintf("plEditor.toggleConnect('%s')", ns("diagram")), "Draw paths"),
+          shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
+                             onclick = sprintf("plEditor.remove('%s', '%s')", ns("diagram"), ns("del")), "Delete selected"),
+          shiny::actionButton(ns("undo"), "Undo", class = "btn-outline-secondary"),
+          shiny::actionButton(ns("redo"), "Redo", class = "btn-outline-secondary"),
+          shiny::actionButton(ns("autolayout"), "Auto layout", class = "btn-outline-secondary"),
+          shiny::tags$button(type = "button", class = "btn btn-outline-secondary",
+                             onclick = sprintf("plEditor.fit('%s')", ns("diagram")), "Fit"))),
       shiny::uiOutput(ns("status")),
-      visNetwork::visNetworkOutput(ns("diagram"), height = "560px"))
+      shiny::div(id = paste0(ns("diagram"), "_hint"), class = "small text-muted mb-1",
+                 "Drag indicators onto the canvas to create a construct, or onto a construct to add them. Double-click a construct to edit it."),
+      bslib::layout_columns(col_widths = c(2, 10), class = "pl-editor",
+        shiny::div(class = "pl-chips", shiny::strong(class = "small", "Indicators"),
+                   shiny::div(class = "small text-muted mb-1", "Click to select (Shift, Ctrl for several), then drag."),
+                   shiny::uiOutput(ns("chips"))),
+        shiny::div(id = paste0(ns("diagram"), "_wrap"),
+                   ondragover = "plEditor.over(event)",
+                   ondrop = sprintf("plEditor.drop(event, '%s', '%s')", ns("diagram"), ns("dropped")),
+                   visNetwork::visNetworkOutput(ns("diagram"), height = "600px")))),
+    shiny::tags$style(shiny::HTML("
+      .pl-chips { max-height: 640px; overflow-y: auto; }
+      .pl-chip { display: block; padding: 2px 8px; margin: 2px 0; border: 1px solid #cbd5e1; border-radius: 4px;
+                 background: #f8fafc; font-size: 0.85rem; cursor: grab; user-select: none; }
+      .pl-chip.selected { background: #ccfbf1; border-color: #0f766e; }
+    ")),
+    shiny::includeScript(system.file("app", "editor.js", package = "pathlab")),
+    shiny::tags$script(shiny::HTML(sprintf(
+      "document.addEventListener('keydown', function (e) { plEditor.key(e, '%s', '%s'); });", ns("diagram"), ns("del"))))
   )
+}
+
+# A name for a new construct from its indicators: their common prefix
+# (for example comp_1, comp_2 -> COMP), made unique
+editor_construct_name <- function(indicators, taken) {
+  pre <- indicators[1]
+  for (i in indicators[-1]) while (nzchar(pre) && !startsWith(i, pre)) pre <- substr(pre, 1, nchar(pre) - 1)
+  pre <- toupper(sub("[_.\\s-]*[0-9]*$", "", pre))
+  if (!nzchar(pre)) pre <- if (length(indicators) == 1) toupper(indicators) else "Construct"
+  nm <- pre; k <- 1
+  while (nm %in% taken) { k <- k + 1; nm <- paste0(pre, k) }
+  nm
 }
 
 mod_model_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     used <- shiny::reactive(unlist(lapply(state$constructs, `[[`, "indicators")))
+    # ---- undo / redo: snapshots of the model taken before each change
+    hist <- new.env(); hist$undo <- list(); hist$redo <- list()
+    snap <- function() shiny::isolate(list(constructs = state$constructs, paths = state$paths, interactions = state$interactions,
+                                           hocs = state$hocs, layout = state$layout))
+    restore <- function(x) { state$constructs <- x$constructs; state$paths <- x$paths; state$interactions <- x$interactions
+                             state$hocs <- x$hocs; state$layout <- x$layout }
+    commit <- function() { hist$undo <- c(utils::tail(hist$undo, 99), list(snap())); hist$redo <- list() }
+    shiny::observeEvent(input$undo, {
+      if (!length(hist$undo)) return()
+      hist$redo <- c(hist$redo, list(snap())); x <- hist$undo[[length(hist$undo)]]
+      hist$undo <- hist$undo[-length(hist$undo)]; restore(x)
+    })
+    shiny::observeEvent(input$redo, {
+      if (!length(hist$redo)) return()
+      hist$undo <- c(hist$undo, list(snap())); x <- hist$redo[[length(hist$redo)]]
+      hist$redo <- hist$redo[-length(hist$redo)]; restore(x)
+    })
+    redraw <- shiny::reactiveVal(0)
+    shiny::observeEvent(input$autolayout, { commit(); state$layout <- list(); redraw(redraw() + 1) })
+    # ---- removing parts of the model
+    remove_constructs <- function(gone) {
+      state$constructs <- Filter(function(k) !k$name %in% gone, state$constructs)
+      gone_h <- Filter(function(h) any(gone %in% c(h$name, h$dimensions)), state$hocs)
+      gone <- c(gone, vapply(gone_h, `[[`, "", "name"))
+      state$hocs <- Filter(function(h) !h$name %in% gone, state$hocs)
+      gone_i <- Filter(function(it) any(gone %in% c(it$name, it$iv, it$moderator)), state$interactions)
+      gone <- c(gone, vapply(gone_i, `[[`, "", "name"))
+      state$interactions <- Filter(function(it) !it$name %in% gone, state$interactions)
+      state$paths <- Filter(function(p) !(p$from %in% gone || p$to %in% gone), state$paths)
+      state$layout <- state$layout[setdiff(names(state$layout), gone)]
+    }
+    remove_indicators <- function(items) {
+      ks <- state$constructs
+      for (i in seq_along(ks)) {
+        keep <- setdiff(ks[[i]]$indicators, items)
+        if (length(keep) == length(ks[[i]]$indicators)) next
+        if (!length(keep)) {
+          shiny::showNotification(sprintf("%s needs at least one indicator; delete the construct instead.", ks[[i]]$name),
+                                  type = "warning")
+          next
+        }
+        ks[[i]]$indicators <- keep
+      }
+      state$constructs <- ks
+    }
+    shiny::observeEvent(input$del, {
+      nodes <- as.character(unlist(input$del$nodes)); edges <- as.character(unlist(input$del$edges))
+      if (!length(nodes) && !length(edges)) return()
+      commit()
+      items <- c(sub("^i:", "", nodes[startsWith(nodes, "i:")]), sub("^m:", "", edges[startsWith(edges, "m:")]))
+      if (length(items)) remove_indicators(items)
+      cons <- nodes[!startsWith(nodes, "i:")]
+      if (length(cons)) remove_constructs(cons)
+      pe <- sub("^e:", "", edges[startsWith(edges, "e:")])
+      if (length(pe)) state$paths <- Filter(function(p) !paste0(p$from, "|", p$to) %in% pe, state$paths)
+    })
+    # ---- drawing paths on the canvas
+    shiny::observeEvent(input$link, {
+      from <- input$link$from; to <- input$link$to
+      inm <- vapply(state$interactions, `[[`, "", "name")
+      locs <- unlist(lapply(state$hocs, `[[`, "dimensions"))
+      if (to %in% inm) return(shiny::showNotification("Interaction terms only take outgoing paths.", type = "warning"))
+      if (any(c(from, to) %in% locs))
+        return(shiny::showNotification("Draw paths to and from the higher-order construct, not its lower-order constructs.", type = "warning"))
+      if (any(vapply(state$paths, function(p) p$from == from && p$to == to, TRUE))) return()
+      draft <- structure(list(constructs = state$constructs, hocs = state$hocs, interactions = state$interactions,
+                              paths = c(state$paths, list(list(from = from, to = to)))), class = "pl_spec")
+      if (is.null(pl_topo_order(draft)))
+        return(shiny::showNotification("That path would create a cycle; PLS-SEM needs a recursive model.", type = "warning"))
+      commit()
+      state$paths <- c(state$paths, list(list(from = from, to = to)))
+    })
+    # ---- moving constructs
+    shiny::observeEvent(input$moved, {
+      pos <- input$moved$positions
+      if (!length(pos)) return()
+      commit()
+      lay <- state$layout
+      for (k in names(pos)) lay[[k]] <- list(x = as.numeric(pos[[k]]$x), y = as.numeric(pos[[k]]$y))
+      state$layout <- lay
+    })
+    # ---- dropping indicators
+    output$chips <- shiny::renderUI({
+      d <- state$data
+      cols <- if (is.null(d)) character() else names(d)[vapply(d, is.numeric, TRUE)]
+      free <- setdiff(cols, used())
+      if (!length(cols)) return(shiny::helpText("Load data first."))
+      if (!length(free)) return(shiny::helpText("All indicators are in the model."))
+      shiny::tagList(lapply(free, function(v) shiny::div(class = "pl-chip", draggable = "true", `data-ind` = v,
+        onclick = "plEditor.chipClick(event, this)", ondragstart = "plEditor.chipDrag(event, this)", v)))
+    })
+    shiny::observeEvent(input$dropped, {
+      items <- unlist(input$dropped$indicators)
+      taken_items <- intersect(items, used())
+      items <- setdiff(items, taken_items)
+      if (length(taken_items)) shiny::showNotification(paste("Already in the model:", paste(taken_items, collapse = ", ")), type = "warning")
+      if (!length(items)) return()
+      node <- input$dropped$node
+      nm <- vapply(state$constructs, `[[`, "", "name")
+      commit()
+      if (!is.null(node) && node %in% nm) {
+        i <- match(node, nm)
+        ks <- state$constructs; ks[[i]]$indicators <- c(ks[[i]]$indicators, items); state$constructs <- ks
+      } else {
+        if (!is.null(node)) shiny::showNotification("Indicators can only be added to ordinary constructs; a new construct was created.")
+        taken <- c(nm, vapply(state$hocs, `[[`, "", "name"), vapply(state$interactions, `[[`, "", "name"))
+        name <- editor_construct_name(items, taken)
+        state$constructs <- c(state$constructs, list(pl_construct(name, items)))
+        lay <- state$layout; lay[[name]] <- list(x = as.numeric(input$dropped$x), y = as.numeric(input$dropped$y))
+        state$layout <- lay
+      }
+    })
+    # ---- editing a construct (double-click)
+    shiny::observeEvent(input$dbl, {
+      node <- input$dbl$node
+      nm <- vapply(state$constructs, `[[`, "", "name")
+      if (is.null(node) || !node %in% nm) {
+        if (!is.null(node) && !startsWith(node, "i:"))
+          shiny::showNotification("Edit higher-order constructs and interaction terms in the sidebar.")
+        return()
+      }
+      k <- state$constructs[[match(node, nm)]]
+      d <- state$data
+      cols <- if (is.null(d)) character() else names(d)[vapply(d, is.numeric, TRUE)]
+      choices <- c(k$indicators, setdiff(cols, used()))
+      shiny::showModal(shiny::modalDialog(title = paste("Edit construct", k$name), easyClose = TRUE,
+        shiny::textInput(ns("e_name"), "Name", k$name),
+        shiny::radioButtons(ns("e_mode"), "Measurement", inline = TRUE, selected = k$mode,
+                            c("Mode A (reflective)" = "A", "Mode B (formative)" = "B")),
+        shiny::selectizeInput(ns("e_ind"), "Indicators", choices = choices, selected = k$indicators, multiple = TRUE),
+        footer = shiny::tagList(
+          shiny::actionButton(ns("e_delete"), "Delete construct", class = "btn-outline-danger me-auto"),
+          shiny::modalButton("Cancel"),
+          shiny::actionButton(ns("e_save"), "Save", class = "btn-primary"))))
+      hist$editing <- k$name
+    })
+    shiny::observeEvent(input$e_delete, { commit(); remove_constructs(hist$editing); shiny::removeModal() })
+    shiny::observeEvent(input$e_save, {
+      old <- hist$editing; new <- trimws(input$e_name)
+      taken <- setdiff(c(vapply(state$constructs, `[[`, "", "name"), vapply(state$hocs, `[[`, "", "name"),
+                         vapply(state$interactions, `[[`, "", "name")), old)
+      msg <- if (!nzchar(new)) "Give the construct a name." else if (new %in% taken) "That name is already used."
+        else if (grepl("[*|]", new)) "Names cannot contain * or |." else if (!length(input$e_ind)) "Pick at least one indicator."
+      if (!is.null(msg)) return(shiny::showNotification(msg, type = "warning"))
+      commit()
+      ks <- state$constructs; i <- match(old, vapply(ks, `[[`, "", "name"))
+      ks[[i]]$name <- new; ks[[i]]$mode <- input$e_mode; ks[[i]]$indicators <- input$e_ind
+      state$constructs <- ks
+      if (new != old) {
+        ren <- function(x) ifelse(x == old, new, x)
+        its <- state$interactions; old_i <- vapply(its, `[[`, "", "name")
+        its <- lapply(its, function(it) {
+          default <- identical(it$name, paste0(it$iv, "*", it$moderator))
+          it$iv <- ren(it$iv); it$moderator <- ren(it$moderator)
+          if (default) it$name <- paste0(it$iv, "*", it$moderator)
+          it })
+        new_i <- vapply(its, `[[`, "", "name")
+        rn <- function(x) { x <- ren(x); j <- match(x, old_i); ifelse(is.na(j), x, new_i[j]) }
+        state$interactions <- its
+        state$hocs <- lapply(state$hocs, function(h) { h$dimensions <- ren(h$dimensions); h })
+        state$paths <- lapply(state$paths, function(p) list(from = rn(p$from), to = rn(p$to)))
+        lay <- state$layout
+        if (!is.null(lay[[old]])) { lay[[new]] <- lay[[old]]; lay[[old]] <- NULL }
+        for (j in which(old_i != new_i)) if (!is.null(lay[[old_i[j]]])) { lay[[new_i[j]]] <- lay[[old_i[j]]]; lay[[old_i[j]]] <- NULL }
+        state$layout <- lay
+      }
+      shiny::removeModal()
+    })
     shiny::observe({
       d <- state$data
       cols <- if (is.null(d)) character() else names(d)[vapply(d, is.numeric, TRUE)]
@@ -85,6 +294,7 @@ mod_model_server <- function(id, state) {
         else if (nm %in% existing) "That name is already used."
         else if (!length(input$c_ind)) "Pick at least one indicator."
       if (!is.null(msg)) return(shiny::showNotification(msg, type = "warning"))
+      commit()
       state$constructs <- c(state$constructs, list(pl_construct(nm, input$c_ind, mode = input$c_mode)))
       shiny::updateTextInput(session, "c_name", value = "")
     })
@@ -93,6 +303,7 @@ mod_model_server <- function(id, state) {
       new <- pl_path(input$p_from, input$p_to)
       new <- Filter(function(p) p$from != p$to, new)
       key <- function(l) vapply(l, function(p) paste(p$from, p$to), "")
+      commit()
       state$paths <- c(state$paths, new[!key(new) %in% key(state$paths)])
     })
     # Remove buttons
@@ -116,18 +327,8 @@ mod_model_server <- function(id, state) {
                             onclick = sprintf("Shiny.setInputValue('%s', %d, {priority: 'event'})", ns("p_del"), i)))
       }))
     })
-    shiny::observeEvent(input$c_del, {
-      gone <- state$constructs[[input$c_del]]$name
-      state$constructs <- state$constructs[-input$c_del]
-      gone_h <- Filter(function(h) gone %in% h$dimensions, state$hocs)
-      gone <- c(gone, vapply(gone_h, `[[`, "", "name"))
-      state$hocs <- Filter(function(h) !h$name %in% gone, state$hocs)
-      gone_i <- Filter(function(it) any(gone %in% c(it$iv, it$moderator)), state$interactions)
-      gone <- c(gone, vapply(gone_i, `[[`, "", "name"))
-      state$interactions <- Filter(function(it) !it$name %in% gone, state$interactions)
-      state$paths <- Filter(function(p) !(p$from %in% gone || p$to %in% gone), state$paths)
-    })
-    shiny::observeEvent(input$p_del, { state$paths <- state$paths[-input$p_del] })
+    shiny::observeEvent(input$c_del, { commit(); remove_constructs(state$constructs[[input$c_del]]$name) })
+    shiny::observeEvent(input$p_del, { commit(); state$paths <- state$paths[-input$p_del] })
     shiny::observeEvent(input$h_add, {
       nm <- trimws(if (is.null(input$h_name)) "" else input$h_name)
       taken <- c(vapply(state$constructs, `[[`, "", "name"), vapply(state$hocs, `[[`, "", "name"))
@@ -135,6 +336,7 @@ mod_model_server <- function(id, state) {
         else if (nm %in% taken) "That name is already used."
         else if (length(input$h_dims) < 2) "Pick at least two lower-order constructs."
       if (!is.null(msg)) return(shiny::showNotification(msg, type = "warning"))
+      commit()
       state$hocs <- c(state$hocs, list(pl_hoc(nm, input$h_dims, input$h_type, input$h_method)))
       shiny::updateTextInput(session, "h_name", value = "")
     })
@@ -149,12 +351,14 @@ mod_model_server <- function(id, state) {
       }))
     })
     shiny::observeEvent(input$h_del, {
+      commit()
       gone <- state$hocs[[input$h_del]]$name
       state$hocs <- state$hocs[-input$h_del]
       gone_i <- Filter(function(it) gone %in% c(it$iv, it$moderator), state$interactions)
       gone <- c(gone, vapply(gone_i, `[[`, "", "name"))
       state$interactions <- Filter(function(it) !it$name %in% gone, state$interactions)
       state$paths <- Filter(function(p) !(p$from %in% gone || p$to %in% gone), state$paths)
+      state$layout <- state$layout[setdiff(names(state$layout), gone)]
     })
     shiny::observeEvent(input$i_add, {
       iv <- input$i_iv; mo <- input$i_mod; out <- input$i_out
@@ -165,6 +369,7 @@ mod_model_server <- function(id, state) {
                            product = if (is.null(input$i_product)) "standardized" else input$i_product)
       if (it$name %in% vapply(state$interactions, `[[`, "", "name"))
         return(shiny::showNotification("That interaction term already exists.", type = "warning"))
+      commit()
       state$interactions <- c(state$interactions, list(it))
       key <- function(l) vapply(l, function(p) paste(p$from, p$to), "")
       new <- list(list(from = iv, to = out), list(from = mo, to = out), list(from = it$name, to = out))
@@ -181,22 +386,33 @@ mod_model_server <- function(id, state) {
       }))
     })
     shiny::observeEvent(input$i_del, {
+      commit()
       gone <- state$interactions[[input$i_del]]$name
       state$interactions <- state$interactions[-input$i_del]
       state$paths <- Filter(function(p) p$from != gone, state$paths)
     })
-    shiny::observeEvent(input$m_clear, { state$constructs <- list(); state$paths <- list(); state$interactions <- list(); state$hocs <- list() })
+    shiny::observeEvent(input$m_clear, {
+      commit()
+      state$constructs <- list(); state$paths <- list(); state$interactions <- list(); state$hocs <- list(); state$layout <- list()
+      redraw(redraw() + 1)
+    })
     shiny::observeEvent(input$m_example, {
       shiny::req(nzchar(input$m_example))
       s <- pl_reference_models()[[input$m_example]]
+      commit()
       state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions; state$hocs <- s$hocs
+      state$layout <- if (is.null(s$layout)) list() else s$layout
+      redraw(redraw() + 1)
       shiny::updateTextInput(session, "m_name", value = s$name)
     })
     shiny::observeEvent(input$m_load, {
       s <- tryCatch(pl_spec_from_json(paste(readLines(input$m_load$datapath, warn = FALSE), collapse = "\n")),
                     error = function(e) { shiny::showNotification(conditionMessage(e), type = "error"); NULL })
       if (!is.null(s)) {
+        commit()
         state$constructs <- s$constructs; state$paths <- s$paths; state$interactions <- s$interactions; state$hocs <- s$hocs
+        state$layout <- if (is.null(s$layout)) list() else s$layout
+        redraw(redraw() + 1)
         shiny::updateTextInput(session, "m_name", value = s$name)
       }
     })
@@ -204,7 +420,7 @@ mod_model_server <- function(id, state) {
       if (!length(state$constructs) || !length(state$paths)) return(NULL)
       tryCatch(pl_spec(state$constructs, state$paths,
                        name = if (isTRUE(nzchar(input$m_name))) input$m_name else "model",
-                       interactions = state$interactions, hocs = state$hocs),
+                       interactions = state$interactions, hocs = state$hocs, layout = state$layout),
                error = function(e) structure(list(error = conditionMessage(e)), class = "pl_spec_error"))
     })
     shiny::observe({ s <- spec(); state$spec <- if (inherits(s, "pl_spec")) s else NULL })
@@ -225,11 +441,40 @@ mod_model_server <- function(id, state) {
                  if (length(s$interactions)) sprintf(", %d interaction term(s)", length(s$interactions)) else "")))
       }
     })
+    # ---- the canvas: drawn once, then updated in place so the view keeps its zoom
+    graph <- shiny::reactive({
+      draft <- structure(list(name = "draft", constructs = state$constructs, paths = state$paths,
+                              interactions = state$interactions, hocs = state$hocs, layout = state$layout), class = "pl_spec")
+      s <- spec(); res <- state$result
+      same <- inherits(s, "pl_spec") && !is.null(res) && identical(spec_structure_json(res$spec), spec_structure_json(s))
+      tryCatch(diagram_graph(draft, if (same) res else NULL), error = function(e) NULL)
+    })
+    shown <- new.env(); shown$nodes <- character(); shown$edges <- character()
     output$diagram <- visNetwork::renderVisNetwork({
-      s <- spec(); shiny::req(inherits(s, "pl_spec"))
-      res <- state$result
-      same <- !is.null(res) && identical(pl_spec_to_json(res$spec), pl_spec_to_json(s))
-      pl_diagram(s, if (same) res else NULL)
+      redraw()
+      g <- shiny::isolate(graph())
+      if (is.null(g)) g <- list(nodes = data.frame(id = character(), label = character()),
+                                edges = data.frame(id = character(), from = character(), to = character()))
+      shown$nodes <- g$nodes$id; shown$edges <- g$edges$id
+      id <- ns("diagram")
+      diagram_widget(g$nodes, g$edges) |>
+        visNetwork::visInteraction(dragNodes = TRUE, zoomView = TRUE, multiselect = TRUE, keyboard = FALSE) |>
+        visNetwork::visEvents(
+          click = sprintf("function (p) { plEditor.click('%s', '%s', p); }", id, ns("link")),
+          doubleClick = sprintf("function (p) { if (p.nodes.length) Shiny.setInputValue('%s', {node: p.nodes[0], t: Date.now()}, {priority: 'event'}); }", ns("dbl")),
+          dragStart = sprintf("function (p) { plEditor.dragStart('%s', p); }", id),
+          dragging = sprintf("function (p) { plEditor.dragging('%s'); }", id),
+          dragEnd = sprintf("function (p) { plEditor.dragEnd('%s', '%s', p); }", id, ns("moved")))
+    })
+    shiny::observe({
+      g <- graph(); shiny::req(g)
+      px <- visNetwork::visNetworkProxy(ns("diagram"))
+      gone_e <- setdiff(shown$edges, g$edges$id); gone_n <- setdiff(shown$nodes, g$nodes$id)
+      if (length(gone_e)) visNetwork::visRemoveEdges(px, gone_e)
+      if (length(gone_n)) visNetwork::visRemoveNodes(px, gone_n)
+      if (nrow(g$nodes)) visNetwork::visUpdateNodes(px, g$nodes)
+      if (nrow(g$edges)) visNetwork::visUpdateEdges(px, g$edges)
+      shown$nodes <- g$nodes$id; shown$edges <- g$edges$id
     })
   })
 }
