@@ -6,8 +6,18 @@
 #' B) constructs are not identified as common factors without further
 #' constraints: they stop the estimation unless `formative = "reflective"`
 #' (estimate them as reflective). Reflective higher-order constructs become
-#' second-order factors. Models with interaction terms or formative
-#' higher-order constructs are not supported.
+#' second-order factors. Models with formative higher-order constructs are
+#' not supported.
+#'
+#' Interaction terms (two-way latent moderation) use product indicators
+#' (Marsh, Wen and Hau 2004): `interaction = "dblcent"` (default) builds
+#' double-mean-centred products (Lin et al. 2010) and `"rca"` residual-
+#' centred ones (Little, Bovaird and Widaman 2006), from all pairs of the
+#' two constructs' indicators (`pairs = "all"`) or matched pairs in
+#' indicator order (`"matched"`). Products that share an indicator get
+#' correlated residuals; with residual centring the interaction is
+#' uncorrelated with its exogenous components. Simple slopes are reported
+#' at the moderator's mean and +/- 1 latent SD.
 #'
 #' * `cfa = TRUE` estimates a confirmatory factor analysis: the
 #'   structural paths are dropped and all constructs correlate freely.
@@ -30,11 +40,12 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
                      estimator = c("ML", "MLM", "MLMVS", "MLMV", "MLR", "GLS", "ULS", "DWLS", "WLS"),
                      missing = c("listwise", "fiml", "mean"), formative = c("stop", "reflective"),
                      meanstructure = FALSE, max_iter = 1000L,
-                     se = c("standard", "bootstrap"), nboot = 1000L, alpha = 0.05, seed = 123L) {
+                     se = c("standard", "bootstrap"), nboot = 1000L, alpha = 0.05, seed = 123L,
+                     interaction = c("dblcent", "rca"), pairs = c("all", "matched")) {
   if (!requireNamespace("lavaan", quietly = TRUE)) stop("CB-SEM needs the lavaan package.")
   estimator <- match.arg(estimator); missing <- match.arg(missing); se <- match.arg(se)
-  formative <- match.arg(formative)
-  if (length(spec$interactions)) stop("CB-SEM for models with interaction terms is not supported.")
+  formative <- match.arg(formative); interaction <- match.arg(interaction); pairs <- match.arg(pairs)
+  if (cfa) spec <- spec_main_effects(spec)
   fb <- vapply(spec$constructs, function(k) k$mode == "B" && length(k$indicators) > 1, TRUE)
   if (any(fb) && formative == "stop")
     stop("CB-SEM estimates common factors; these constructs are formative (mode B): ",
@@ -44,7 +55,6 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
     stop("CB-SEM does not support formative higher-order constructs.")
   if (missing == "fiml" && estimator != "ML") stop("Full information ML (FIML) needs the ML estimator.")
   if (missing == "fiml") meanstructure <- TRUE   # FIML estimates means
-  syntax <- cbsem_syntax(spec, cfa)
   set2 <- settings
   set2$missing <- if (missing == "mean") "mean" else "casewise"
   X <- if (missing == "fiml") {
@@ -55,6 +65,9 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
       Z[] <- lapply(Z, function(v) { v[!is.na(v) & v == settings$missing_value] <- NA; v })
     Z
   } else prepare_data(spec, data, set2)
+  pi <- cbsem_products(spec, X, interaction, pairs)
+  if (length(pi$items)) X <- cbind(X, pi$data)
+  syntax <- cbsem_syntax(spec, cfa, pi)
   if (!is.null(seed)) set.seed(seed)
   fit <- lavaan::sem(model = syntax, data = X, estimator = estimator, meanstructure = meanstructure,
                      missing = if (missing == "fiml") "ml" else "listwise",
@@ -111,19 +124,93 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
     m <- lavaan::modindices(fit, sort. = TRUE, maximum.number = 20)
     data.frame(lhs = m$lhs, op = m$op, rhs = m$rhs, mi = m$mi, epc = m$epc, sepc_all = m$sepc.all)
   }, error = function(e) NULL)
-  structure(list(paths = paths, loadings = loadings, covariances = covs, r2 = r2, fit = fitm,
+  slopes <- cbsem_simple_slopes(spec, paths, fit, pi)
+  out <- structure(list(paths = paths, loadings = loadings, covariances = covs, r2 = r2, fit = fitm,
                  reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot,
                  modindices = mi, diagnostics = cbsem_diagnostics(fit, spec), syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
                  se = se, nboot = if (se == "bootstrap") nboot, n = lavaan::lavInspect(fit, "nobs"),
+                 simple_slopes = slopes, interaction = if (length(pi$items)) list(method = interaction, pairs = pairs),
                  lavaan = fit),
             class = "pl_cbsem")
+  cbsem_rename(out, pi$safe)
 }
 
-cbsem_latent <- function(spec) c(spec_names(spec), vapply(spec$hocs, `[[`, "", "name"))
+# lavaan-safe latent names for interaction terms ("A*B" -> "A_x_B")
+cbsem_safe <- function(spec) {
+  nm <- vapply(spec$interactions, `[[`, "", "name")
+  stats::setNames(make.names(gsub("*", "_x_", nm, fixed = TRUE)), nm)
+}
+
+# Product indicators of each interaction term
+cbsem_products <- function(spec, X, method, pairs) {
+  if (!length(spec$interactions)) return(list(items = list(), data = NULL, safe = character()))
+  safe <- cbsem_safe(spec)
+  ind_of <- function(n) spec$constructs[[match(n, spec_names(spec))]]$indicators
+  cols <- list(); items <- list(); share <- list()
+  for (it in spec$interactions) {
+    a <- ind_of(it$iv); b <- ind_of(it$moderator)
+    pr <- if (pairs == "all") expand.grid(a = a, b = b, stringsAsFactors = FALSE) else {
+      k <- min(length(a), length(b)); data.frame(a = a[seq_len(k)], b = b[seq_len(k)], stringsAsFactors = FALSE) }
+    nmp <- make.names(paste0(pr$a, "_x_", pr$b))
+    ctr <- function(v) v - mean(v, na.rm = TRUE)
+    P <- vapply(seq_len(nrow(pr)), function(i) ctr(X[[pr$a[i]]]) * ctr(X[[pr$b[i]]]), numeric(nrow(X)))
+    P <- matrix(P, nrow(X)); colnames(P) <- nmp
+    if (method == "dblcent") P <- apply(P, 2, ctr) else {
+      Z <- cbind(1, as.matrix(X[unique(c(a, b))]))
+      ok <- stats::complete.cases(Z, P)
+      for (j in seq_len(ncol(P))) { r <- rep(NA_real_, nrow(P)); r[ok] <- stats::lm.fit(Z[ok, , drop = FALSE], P[ok, j])$residuals; P[, j] <- r }
+    }
+    P <- matrix(P, nrow(X), dimnames = list(NULL, nmp))
+    clash <- intersect(nmp, names(X))
+    if (length(clash)) stop("Data columns clash with product indicator names: ", paste(clash, collapse = ", "))
+    cols[[it$name]] <- as.data.frame(P, check.names = FALSE)
+    items[[safe[[it$name]]]] <- nmp
+    # pairs of products that share an indicator
+    sh <- which(outer(seq_len(nrow(pr)), seq_len(nrow(pr)), function(i, j) i < j & (pr$a[i] == pr$a[j] | pr$b[i] == pr$b[j])), arr.ind = TRUE)
+    share[[safe[[it$name]]]] <- if (nrow(sh)) cbind(nmp[sh[, 1]], nmp[sh[, 2]]) else NULL
+  }
+  list(items = items, data = do.call(cbind, unname(cols)), safe = safe, share = share, method = method)
+}
+
+# Simple slopes of each interaction at the moderator's mean and +/- 1 SD
+cbsem_simple_slopes <- function(spec, paths, fit, pi) {
+  if (!length(spec$interactions)) return(NULL)
+  sd_lv <- sqrt(diag(lavaan::lavInspect(fit, "cov.lv")))
+  out <- list()
+  for (it in spec$interactions) {
+    sn <- pi$safe[[it$name]]
+    for (t in paths$to[paths$from == sn]) {
+      b <- paths$estimate[paths$from == it$iv & paths$to == t]
+      g <- paths$estimate[paths$from == sn & paths$to == t]
+      if (!length(b)) b <- 0
+      s <- sd_lv[[it$moderator]]
+      out[[length(out) + 1]] <- data.frame(interaction = it$name, iv = it$iv, moderator = it$moderator, outcome = t,
+                                           moderator_level_sd = c(-1, 0, 1), slope = b + g * c(-1, 0, 1) * s)
+    }
+  }
+  if (length(out)) do.call(rbind, out) else NULL
+}
+
+# Put the user's interaction names back into every table
+cbsem_rename <- function(x, safe) {
+  if (!length(safe)) return(x)
+  map <- stats::setNames(names(safe), unname(safe))
+  ren <- function(v) { i <- match(v, names(map)); ifelse(is.na(i), v, map[i]) }
+  for (k in names(x)) {
+    v <- x[[k]]
+    if (is.list(v) && !is.data.frame(v) && k == "diagnostics") x[[k]] <- cbsem_rename(v, safe)
+    else if (is.data.frame(v)) { for (cc in names(v)) if (is.character(v[[cc]])) v[[cc]] <- ren(v[[cc]]); x[[k]] <- v }
+    else if (is.matrix(v) && !is.null(dimnames(v))) { dimnames(v) <- lapply(dimnames(v), function(d) if (is.null(d)) d else ren(d)); x[[k]] <- v }
+  }
+  x
+}
+
+cbsem_latent <- function(spec) c(spec_names(spec), vapply(spec$hocs, `[[`, "", "name"), unname(cbsem_safe(spec)))
 
 # lavaan model syntax for a pl_spec
-cbsem_syntax <- function(spec, cfa = FALSE) {
+cbsem_syntax <- function(spec, cfa = FALSE, pi = NULL) {
   lines <- character()
+  safe <- cbsem_safe(spec)
   for (k in spec$constructs) {
     ind <- k$indicators
     if (length(ind) == 1) {
@@ -134,9 +221,19 @@ cbsem_syntax <- function(spec, cfa = FALSE) {
   }
   for (h in spec$hocs)
     lines <- c(lines, sprintf("%s =~ %s", h$name, paste(h$dimensions, collapse = " + ")))
+  if (!is.null(pi)) for (sn in names(pi$items)) {
+    lines <- c(lines, sprintf("%s =~ %s", sn, paste(pi$items[[sn]], collapse = " + ")))
+    sh <- pi$share[[sn]]
+    if (!is.null(sh)) lines <- c(lines, sprintf("%s ~~ %s", sh[, 1], sh[, 2]))
+  }
   if (!cfa) {
     E <- spec_edges(spec)
+    sname <- function(v) ifelse(v %in% names(safe), safe[v], v)
+    E$from <- sname(E$from); E$to <- sname(E$to)
     for (t in unique(E$to)) lines <- c(lines, sprintf("%s ~ %s", t, paste(E$from[E$to == t], collapse = " + ")))
+    # residual centring makes the interaction orthogonal to its exogenous components
+    if (!is.null(pi) && identical(pi$method, "rca")) for (it in spec$interactions)
+      for (comp in c(it$iv, it$moderator)) if (!comp %in% E$to) lines <- c(lines, sprintf("%s ~~ 0*%s", safe[[it$name]], comp))
   } else {
     lat <- setdiff(cbsem_latent(spec), unlist(lapply(spec$hocs, `[[`, "dimensions")))
     if (length(lat) > 1) {

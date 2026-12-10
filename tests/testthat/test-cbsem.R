@@ -56,7 +56,7 @@ test_that("CB-SEM translates the structural model, single items, HOCs and option
   h <- pl_cbsem(hoc_model("disjoint_two_stage"), corp, set99, formative = "reflective")
   expect_true(all(c("COMP", "LIKE") %in% h$loadings$indicator[h$loadings$construct == "REP"]))
   expect_true("REP" %in% h$reliability$construct)
-  expect_error(pl_cbsem(moderation_model, corp, set99), "interaction")
+  expect_error(pl_cbsem(moderation_model, corp, set99), "formative")
 })
 
 test_that("CB-SEM flows through jobs, reports and the app", {

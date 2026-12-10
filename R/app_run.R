@@ -48,6 +48,9 @@ mod_run_ui <- function(id) {
       shiny::checkboxInput(ns("cb_mean"), "Estimate mean structure", FALSE),
       shiny::checkboxInput(ns("cb_formative"), "Estimate formative (mode B) constructs as reflective", FALSE),
       shiny::checkboxInput(ns("cb_boot"), "Bootstrap standard errors (subsamples and seed from Bootstrapping)", FALSE),
+      shiny::selectInput(ns("cb_inter"), "Interaction terms (latent moderation)", c("Double-mean-centred product indicators" = "dblcent",
+        "Residual-centred product indicators" = "rca")),
+      shiny::selectInput(ns("cb_pairs"), "Product indicators from", c("All pairs of indicators" = "all", "Matched pairs" = "matched")),
       shiny::helpText("Common factor model estimated with lavaan. Formative constructs and interaction terms need PLS-SEM.")),
     bslib::card(bslib::card_header("GSCA"),
       shiny::checkboxInput(ns("gsca"), "Run generalized structured component analysis (GSCA)", FALSE),
@@ -269,7 +272,9 @@ mod_run_server <- function(id, state, go_results) {
              missing = input$cb_missing, formative = if (isTRUE(input$cb_formative)) "reflective" else "stop",
              meanstructure = isTRUE(input$cb_mean), max_iter = input$cb_iter,
              se = if (isTRUE(input$cb_boot)) "bootstrap" else "standard", nboot = input$nboot,
-             alpha = as.numeric(input$alpha), seed = input$seed),
+             alpha = as.numeric(input$alpha), seed = input$seed,
+             interaction = if (is.null(input$cb_inter)) "dblcent" else input$cb_inter,
+             pairs = if (is.null(input$cb_pairs)) "all" else input$cb_pairs),
            power = if (isTRUE(input$power)) list(alpha = as.numeric(input$alpha), power = input$power_target,
                                                   pmin = if (isTRUE(is.finite(input$power_pmin))) input$power_pmin))
     }
