@@ -1,0 +1,89 @@
+name: Windows installer
+
+# Builds PathLab-<version>-setup.exe: R for Windows, PathLab and every package it uses,
+# with Start menu and desktop shortcuts. No R installation is needed on the user's PC.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["installer/**", ".github/workflows/windows-installer.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the current R for Windows
+        shell: pwsh
+        run: |
+          $page = (Invoke-WebRequest -UseBasicParsing "https://cloud.r-project.org/bin/windows/base/").Content
+          $exe = [regex]::Match($page, 'R-[0-9.]+-win\.exe').Value
+          if (-not $exe) { throw "Could not find the current R installer name" }
+          Write-Host "Using $exe"
+          Invoke-WebRequest -UseBasicParsing "https://cloud.r-project.org/bin/windows/base/$exe" -OutFile r-setup.exe
+
+      - name: Install R into the staging folder
+        shell: pwsh
+        run: |
+          $dest = Join-Path $PWD "stage\R"
+          Start-Process -Wait -FilePath .\r-setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/NOICONS","/DIR=`"$dest`""
+          & "$dest\bin\Rscript.exe" -e "cat(R.version.string, '\n')"
+
+      - name: Install PathLab and its packages into the bundled R
+        shell: pwsh
+        env:
+          R_LIBS: ""
+          R_LIBS_USER: "NUL"
+          R_LIBS_SITE: ""
+        run: |
+          & "stage\R\bin\Rscript.exe" installer\install-packages.R .
+          if ($LASTEXITCODE -ne 0) { throw "Package installation failed" }
+          Copy-Item installer\PathLab.cmd stage\PathLab.cmd
+
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path DESCRIPTION -Pattern '^Version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DStage=$PWD\stage" "/DOutDir=$PWD\dist" installer\pathlab.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Install it silently and run the smoke test
+        shell: pwsh
+        env:
+          R_LIBS: ""
+          R_LIBS_SITE: ""
+        run: |
+          $setup = Get-ChildItem dist\*.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "PathLab test install"
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=`"$dir`""
+          if (-not (Test-Path "$dir\PathLab.cmd")) { throw "Installer did not install PathLab.cmd" }
+          $env:R_LIBS_USER = "$dir\user-library"
+          & "$dir\R\bin\Rscript.exe" --no-init-file installer\smoke-test.R
+          if ($LASTEXITCODE -ne 0) { throw "Smoke test failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PathLab-${{ steps.ver.outputs.version }}-windows-installer
+          path: dist/*.exe
+          retention-days: 30
+
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe

@@ -122,6 +122,12 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 | `R/bootstrap.R`, `R/boot_fast.R`, `R/report.R`, `R/diagram.R`, `R/data.R` | Bootstrapping, report tables and exports, diagram, data import |
 | `tests/testthat/` | 100+ tests: spec, engines, published results, bootstrap, mediation, moderation, higher-order constructs, reports, app flow |
 
+## Windows installer
+
+`PathLab-<version>-setup.exe` installs PathLab on Windows with its own copy of R and every package it uses, so nothing else needs to be installed. It installs for the current user without administrator rights (an administrator can choose to install for everyone), adds Start menu and desktop shortcuts, and has an uninstaller. The shortcut opens a small console window and the app in the default web browser; closing the console window stops the app. Other R installations on the PC are not touched or used.
+
+The installer is built on GitHub Actions by `.github/workflows/windows-installer.yml` (files in `installer/`): it downloads the current R for Windows, installs PathLab and its packages into it, packs it with Inno Setup, installs the result silently and runs `installer/smoke-test.R` (the published reference values, a background bootstrap job and a CB-SEM run). To build one, open the repository's **Actions** tab, choose **Windows installer**, then **Run workflow**; the `.exe` is under **Artifacts** on the finished run. Pushing a tag such as `v0.1.0` also attaches the installer to that GitHub release.
+
 ## Requirements
 
 R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testthat, shiny, bslib.
