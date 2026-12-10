@@ -4,14 +4,14 @@ mod_run_ui <- function(id) {
   ns <- shiny::NS(id)
   bslib::layout_columns(
     col_widths = c(4, 4, 4),
-    shiny::div(bslib::card(bslib::card_header("PLS-SEM algorithm"),
+    shiny::div(pls_only(ns, bslib::card(bslib::card_header("PLS-SEM algorithm"),
       shiny::selectInput(ns("scheme"), "Weighting scheme", c("Path" = "path", "Factorial" = "factorial", "Centroid" = "centroid")),
       shiny::numericInput(ns("max_iter"), "Maximum iterations", 3000, min = 10, step = 100),
       shiny::selectInput(ns("stop"), "Stop criterion", c("1e-7" = 7, "1e-6" = 6, "1e-5" = 5, "1e-8" = 8), selected = 7),
       shiny::selectInput(ns("missing"), "Missing values", c("Mean replacement" = "mean", "Casewise deletion" = "casewise")),
       shiny::selectInput(ns("engine"), "Engine", c("Native" = "native", "seminr" = "seminr", "cSEM" = "cSEM")),
-      shiny::checkboxInput(ns("consistent"), "Consistent PLS (PLSc) for mode A constructs", FALSE)),
-    bslib::card(bslib::card_header("Importance-performance map (IPMA)"),
+      shiny::checkboxInput(ns("consistent"), "Consistent PLS (PLSc) for mode A constructs", FALSE))),
+    pls_only(ns, bslib::card(bslib::card_header("Importance-performance map (IPMA)"),
       shiny::checkboxInput(ns("ipma"), "Run IPMA", FALSE),
       shiny::selectInput(ns("ipma_target"), "Target construct", choices = NULL),
       shiny::selectInput(ns("ipma_pred"), "Predecessors", c("All direct and indirect" = "all", "Direct only" = "direct")),
@@ -20,26 +20,27 @@ mod_run_ui <- function(id) {
         shiny::div(class = "d-flex gap-2",
           shiny::numericInput(ns("ipma_min"), "Scale minimum", 1),
           shiny::numericInput(ns("ipma_max"), "Scale maximum", 7))),
-      shiny::helpText("Set the theoretical range (for example 1 to 7) whenever all indicators share one.")),
-    bslib::card(bslib::card_header("Multigroup analysis (MGA and MICOM)"),
+      shiny::helpText("Set the theoretical range (for example 1 to 7) whenever all indicators share one."))),
+    pls_only(ns, bslib::card(bslib::card_header("Multigroup analysis (MGA and MICOM)"),
       shiny::checkboxInput(ns("mga"), "Run multigroup analysis", FALSE),
       shiny::selectInput(ns("mga_group"), "Grouping variable", choices = NULL),
       shiny::selectizeInput(ns("mga_levels"), "Groups to compare", choices = NULL, multiple = TRUE),
       shiny::numericInput(ns("mga_nperm"), "Permutations", 1000, min = 100, step = 500),
-      shiny::helpText("Every pair of groups is compared. Group bootstraps use the subsamples, seed and workers set under Bootstrapping.")),
-    bslib::card(bslib::card_header("Latent class segmentation"),
+      shiny::helpText("Every pair of groups is compared. Group bootstraps use the subsamples, seed and workers set under Bootstrapping."))),
+    pls_only(ns, bslib::card(bslib::card_header("Latent class segmentation"),
       shiny::checkboxInput(ns("fimix"), "Run FIMIX-PLS", FALSE),
       shiny::sliderInput(ns("fimix_k"), "Numbers of segments to compare", min = 2, max = 8, value = c(2, 4), step = 1),
       shiny::checkboxInput(ns("pos"), "Run PLS-POS", FALSE),
       shiny::numericInput(ns("pos_k"), "PLS-POS segments", 2, min = 2, max = 8),
       shiny::numericInput(ns("seg_starts"), "Random starts", 10, min = 1, max = 100),
-      shiny::helpText("Uses the random seed from Bootstrapping. PLS-POS re-estimates the model for every move and can take a few minutes.")),
-    bslib::card(bslib::card_header("Tetrads and endogeneity"),
+      shiny::helpText("Uses the random seed from Bootstrapping. PLS-POS re-estimates the model for every move and can take a few minutes."))),
+    pls_only(ns, bslib::card(bslib::card_header("Tetrads and endogeneity"),
       shiny::checkboxInput(ns("cta"), "Confirmatory tetrad analysis (CTA-PLS)", FALSE),
       shiny::checkboxInput(ns("copula"), "Endogeneity test with Gaussian copulas", FALSE),
-      shiny::helpText("Both use the subsamples, significance level and seed from Bootstrapping. CTA tests constructs with four or more indicators.")),
+      shiny::helpText("Both use the subsamples, significance level and seed from Bootstrapping. CTA tests constructs with four or more indicators."))),
     bslib::card(bslib::card_header("CB-SEM and CFA"),
-      shiny::checkboxInput(ns("cbsem"), "Run covariance-based SEM", FALSE),
+      shiny::conditionalPanel(sprintf("input['%s'] == 'pls'", ns("method")),
+        shiny::checkboxInput(ns("cbsem"), "Also run covariance-based SEM alongside PLS-SEM", FALSE)),
       shiny::radioButtons(ns("cb_model"), "Model", c("Structural model (CB-SEM)" = "sem", "Confirmatory factor analysis (CFA)" = "cfa")),
       shiny::selectInput(ns("cb_estimator"), "Estimator", c("ML", "MLM", "MLMVS", "MLMV", "MLR", "GLS", "ULS", "DWLS", "WLS")),
       shiny::selectInput(ns("cb_missing"), "Missing values", c("Casewise deletion" = "listwise",
@@ -47,17 +48,21 @@ mod_run_ui <- function(id) {
       shiny::numericInput(ns("cb_iter"), "Maximum iterations", 1000, min = 10, step = 100),
       shiny::checkboxInput(ns("cb_mean"), "Estimate mean structure", FALSE),
       shiny::checkboxInput(ns("cb_formative"), "Estimate formative (mode B) constructs as reflective", FALSE),
-      shiny::checkboxInput(ns("cb_boot"), "Bootstrap standard errors (subsamples and seed from Bootstrapping)", FALSE),
+      shiny::checkboxInput(ns("cb_boot"), "Bootstrap standard errors", FALSE),
+      shiny::conditionalPanel(sprintf("input['%s']", ns("cb_boot")),
+        shiny::div(class = "d-flex gap-2",
+          shiny::numericInput(ns("cb_nboot"), "Subsamples", 1000, min = 100, step = 500),
+          shiny::numericInput(ns("cb_seed"), "Random seed", 123))),
       shiny::selectInput(ns("cb_inter"), "Interaction terms (latent moderation)", c("Double-mean-centred product indicators" = "dblcent",
         "Residual-centred product indicators" = "rca")),
       shiny::selectInput(ns("cb_pairs"), "Product indicators from", c("All pairs of indicators" = "all", "Matched pairs" = "matched")),
-      shiny::helpText("Common factor model estimated with lavaan. Formative constructs and interaction terms need PLS-SEM.")),
-    bslib::card(bslib::card_header("GSCA"),
+      shiny::helpText("Common factor model estimated with lavaan. Choose CB-SEM under Run to estimate it on its own, without PLS-SEM. Formative constructs need PLS-SEM (or estimating them as reflective).")),
+    pls_only(ns, bslib::card(bslib::card_header("GSCA"),
       shiny::checkboxInput(ns("gsca"), "Run generalized structured component analysis (GSCA)", FALSE),
       shiny::checkboxInput(ns("gsca_boot"), "Bootstrap inference (subsamples, significance level and seed from Bootstrapping)", TRUE),
       shiny::numericInput(ns("gsca_iter"), "Maximum iterations", 3000, min = 10, step = 100),
-      shiny::helpText("Mode A constructs get loadings in the criterion (reflective), mode B constructs do not (formative). Starting weights +1, stop criterion 1e-7.")),
-    bslib::card(bslib::card_header("Regression and PROCESS"),
+      shiny::helpText("Mode A constructs get loadings in the criterion (reflective), mode B constructs do not (formative). Starting weights +1, stop criterion 1e-7."))),
+    pls_only(ns, bslib::card(bslib::card_header("Regression and PROCESS"),
       shiny::checkboxInput(ns("regression"), "Linear regression of each endogenous construct", FALSE),
       shiny::checkboxInput(ns("process"), "Path analysis with indirect and conditional effects (PROCESS)", FALSE),
       shiny::checkboxInput(ns("logistic"), "Logistic regression", FALSE),
@@ -68,7 +73,7 @@ mod_run_ui <- function(id) {
       shiny::selectInput(ns("reg_se"), "Standard errors", c("Classic OLS" = "classic", "HC0" = "HC0", "HC3" = "HC3", "HC4" = "HC4")),
       shiny::selectInput(ns("reg_probe"), "Moderator values (PROCESS)", c("16th, 50th and 84th percentiles" = "percentiles",
         "Mean and +/- 1 SD" = "sd")),
-      shiny::helpText("Interaction terms become products of the variables. PROCESS uses the subsamples, significance level and seed from Bootstrapping.")),
+      shiny::helpText("Interaction terms become products of the variables. PROCESS uses the subsamples, significance level and seed from Bootstrapping."))),
     bslib::card(bslib::card_header("Principal component analysis (PCA)"),
       shiny::checkboxInput(ns("pca"), "Run PCA", FALSE),
       shiny::selectInput(ns("pca_vars"), "Variables", c("Indicators in the model" = "model", "All numeric columns in the data" = "all")),
@@ -82,7 +87,7 @@ mod_run_ui <- function(id) {
         shiny::numericInput(ns("pca_nsim"), "Parallel analysis data sets", 1000, min = 0, step = 100),
         shiny::selectInput(ns("pca_q"), "Quantile", c("95%" = 0.95, "99%" = 0.99, "50% (mean-like)" = 0.5))),
       shiny::helpText("PCA of the correlation matrix. Missing values follow the setting above; the seed comes from Bootstrapping."))),
-    shiny::div(bslib::card(bslib::card_header("Bootstrapping"),
+    shiny::div(pls_only(ns, bslib::card(bslib::card_header("Bootstrapping"),
       shiny::checkboxInput(ns("boot"), "Run bootstrapping", TRUE),
       shiny::numericInput(ns("nboot"), "Subsamples", 1000, min = 100, step = 500),
       shiny::selectInput(ns("ci"), "Confidence interval", c("Percentile" = "percentile", "Bias-corrected and accelerated (BCa)" = "bca")),
@@ -90,18 +95,18 @@ mod_run_ui <- function(id) {
       shiny::numericInput(ns("seed"), "Random seed (fixed)", 123),
       shiny::numericInput(ns("cores"), "Parallel workers", max(1, parallel::detectCores() - 1), min = 1),
       shiny::checkboxInput(ns("fit_boot"), "Bootstrap the model fit (HI95, HI99)", TRUE),
-      shiny::helpText("Bollen-Stine bootstrap of SRMR, d_ULS and d_G with the same subsamples and seed; models without interaction terms or higher-order constructs.")),
+      shiny::helpText("Bollen-Stine bootstrap of SRMR, d_ULS and d_G with the same subsamples and seed; models without interaction terms or higher-order constructs."))),
     bslib::card(bslib::card_header("Diagnostics"),
       shiny::checkboxInput(ns("diagnostics"), "Normality and outlier diagnostics", TRUE),
       shiny::helpText("Skewness, kurtosis and Shapiro-Wilk per indicator, Mardia's multivariate tests and Mahalanobis outliers. Model fit (SRMR, d_ULS, d_G, chi-square, NFI, rms_theta) is always reported; CB-SEM adds admissibility checks and residuals.")),
-    bslib::card(bslib::card_header("PLSpredict and CVPAT"),
+    pls_only(ns, bslib::card(bslib::card_header("PLSpredict and CVPAT"),
       shiny::checkboxInput(ns("predict"), "Run PLSpredict and CVPAT", FALSE),
       shiny::numericInput(ns("p_folds"), "Number of folds", 10, min = 2, step = 1),
       shiny::numericInput(ns("p_reps"), "Number of repetitions", 10, min = 1, step = 1),
       shiny::selectInput(ns("p_approach"), "Prediction approach", c("Earliest antecedents (EA)" = "EA", "Direct antecedents (DA)" = "DA")),
       shiny::selectInput(ns("p_alt"), "CVPAT test", c("Two-sided" = "two.sided", "One-sided (PLS-SEM better)" = "greater")),
-      shiny::helpText("Uses the random seed from Bootstrapping. Not available for models with interaction terms, higher-order constructs or PLSc.")),
-    bslib::card(bslib::card_header("Necessary condition analysis (NCA)"),
+      shiny::helpText("Uses the random seed from Bootstrapping. Not available for models with higher-order constructs or PLSc."))),
+    pls_only(ns, bslib::card(bslib::card_header("Necessary condition analysis (NCA)"),
       shiny::checkboxInput(ns("nca"), "Run NCA", FALSE),
       shiny::selectInput(ns("nca_target"), "Outcome (target construct)", choices = NULL),
       shiny::selectInput(ns("nca_scores"), "Construct scores", c("Rescaled 0-100 (IPMA)" = "rescaled",
@@ -114,13 +119,15 @@ mod_run_ui <- function(id) {
         shiny::numericInput(ns("nca_steps"), "Bottleneck steps", 10, min = 2, max = 100)),
       shiny::selectInput(ns("nca_bottleneck"), "Bottleneck values", c("Percentage of range" = "percentage.range",
         "Actual values" = "actual", "Percentiles" = "percentile")),
-      shiny::helpText("Conditions are the target's predecessors. Rescaled scores use the indicator ranges set under IPMA; the seed and significance level come from Bootstrapping.")),
-    bslib::card(bslib::card_header("Power and sample size"),
+      shiny::helpText("Conditions are the target's predecessors. Rescaled scores use the indicator ranges set under IPMA; the seed and significance level come from Bootstrapping."))),
+    pls_only(ns, bslib::card(bslib::card_header("Power and sample size"),
       shiny::checkboxInput(ns("power"), "Run power analysis", FALSE),
       shiny::sliderInput(ns("power_target"), "Target power", min = 0.5, max = 0.99, value = 0.8, step = 0.01),
       shiny::numericInput(ns("power_pmin"), "Smallest relevant path (inverse square root method; blank = smallest path >= 0.1)", NA, min = 0.01, max = 1, step = 0.01),
-      shiny::helpText("F tests of each structural equation and the inverse square root method (Kock and Hadaya, 2018), at the significance level from Bootstrapping."))),
+      shiny::helpText("F tests of each structural equation and the inverse square root method (Kock and Hadaya, 2018), at the significance level from Bootstrapping.")))),
     shiny::div(bslib::card(bslib::card_header("Run"),
+      shiny::radioButtons(ns("method"), "Analysis", inline = TRUE,
+        c("PLS-SEM" = "pls", "CB-SEM / CFA (covariance-based)" = "cbsem")),
       shiny::uiOutput(ns("ready")),
       shiny::actionButton(ns("run"), "Calculate", class = "btn-primary btn-lg w-100", title = "Calculate (Ctrl Enter)"),
       shiny::checkboxInput(ns("background"), "Run in the background (keep working while it runs)", TRUE),
@@ -129,6 +136,9 @@ mod_run_ui <- function(id) {
       shiny::uiOutput(ns("jobs"))))
   )
 }
+
+# A card shown only when the analysis is PLS-SEM
+pls_only <- function(ns, card) shiny::conditionalPanel(sprintf("input['%s'] != 'cbsem'", ns("method")), card)
 
 job_status_badge <- function(h) {
   cls <- switch(h$status, running = "bg-primary", done = "bg-success", failed = "bg-danger", "bg-secondary")
@@ -242,7 +252,7 @@ mod_run_server <- function(id, state, go_results) {
       fimix <- if (isTRUE(input$fimix)) list(K = seq(input$fimix_k[1], input$fimix_k[2]), nstart = input$seg_starts, seed = input$seed)
       pos <- if (isTRUE(input$pos)) list(K = input$pos_k, nstart = input$seg_starts, seed = input$seed)
       bargs <- list(nboot = input$nboot, alpha = as.numeric(input$alpha), seed = input$seed)
-      list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
+      job <- list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
            predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos, diagnostics = isTRUE(input$diagnostics),
            cta = if (isTRUE(input$cta)) bargs, copula = if (isTRUE(input$copula)) bargs,
            nca = if (isTRUE(input$nca)) {
@@ -268,15 +278,19 @@ mod_run_server <- function(id, state, go_results) {
              quantile = as.numeric(input$pca_q), seed = input$seed),
            gsca = if (isTRUE(input$gsca)) list(nboot = if (isTRUE(input$gsca_boot)) input$nboot else 0,
              alpha = as.numeric(input$alpha), seed = input$seed, max_iter = input$gsca_iter),
-           cbsem = if (isTRUE(input$cbsem)) list(cfa = identical(input$cb_model, "cfa"), estimator = input$cb_estimator,
+           cbsem = if (isTRUE(input$cbsem) || identical(input$method, "cbsem")) list(cfa = identical(input$cb_model, "cfa"), estimator = input$cb_estimator,
              missing = input$cb_missing, formative = if (isTRUE(input$cb_formative)) "reflective" else "stop",
              meanstructure = isTRUE(input$cb_mean), max_iter = input$cb_iter,
-             se = if (isTRUE(input$cb_boot)) "bootstrap" else "standard", nboot = input$nboot,
-             alpha = as.numeric(input$alpha), seed = input$seed,
+             se = if (isTRUE(input$cb_boot)) "bootstrap" else "standard", nboot = input$cb_nboot,
+             alpha = as.numeric(input$alpha), seed = input$cb_seed,
              interaction = if (is.null(input$cb_inter)) "dblcent" else input$cb_inter,
              pairs = if (is.null(input$cb_pairs)) "all" else input$cb_pairs),
            power = if (isTRUE(input$power)) list(alpha = as.numeric(input$alpha), power = input$power_target,
                                                   pmin = if (isTRUE(is.finite(input$power_pmin))) input$power_pmin))
+      # CB-SEM on its own: no PLS-SEM estimation or PLS-based analyses
+      if (identical(input$method, "cbsem"))
+        job <- c(job[c("spec", "boot_spec", "data", "settings", "engine", "diagnostics", "pca", "cbsem")], list(method = "cbsem"))
+      job
     }
 
     shiny::observeEvent(input$run, {
@@ -423,12 +437,15 @@ mod_results_server <- function(id, state) {
     shiny::observe({
       tb <- names(tables())
       shiny::updateSelectInput(session, "table", choices = tb,
-                               selected = if (isTRUE(input$table %in% tb)) input$table else "Path coefficients")
+                               selected = if (isTRUE(input$table %in% tb)) input$table else
+                                 if ("Path coefficients" %in% tb) "Path coefficients" else
+                                 utils::head(c(grep("path coefficients|loadings", tb, value = TRUE), tb), 1))
     })
     output$note <- shiny::renderUI({
       if (is.null(state$result)) return(bslib::card(bslib::card_body("Run a calculation to see results.")))
       r <- state$result
       msgs <- c(if (!is.null(state$shown_label)) paste0("Showing: ", state$shown_label, "."),
+                if (isTRUE(r$cbsem_only)) "CB-SEM was estimated on its own (no PLS-SEM); the diagram shows its standardised estimates.",
                 if (!r$converged) "The algorithm did not converge. Raise the maximum iterations or check the model.",
                 r$consistent_note,
                 if (!is.null(state$predict_error)) paste("PLSpredict was not run:", state$predict_error),
@@ -506,6 +523,7 @@ mod_results_server <- function(id, state) {
       content = function(file) pl_export_excel(tables(), file))
     output$html <- shiny::downloadHandler(
       filename = function() paste0(state$result$spec$name, "_report.html"),
-      content = function(file) pl_export_html(tables(), file, title = paste("PLS-SEM report:", state$result$spec$name)))
+      content = function(file) pl_export_html(tables(), file, title = paste(if (isTRUE(state$result$cbsem_only)) "CB-SEM report:" else "PLS-SEM report:",
+                                                                         state$result$spec$name)))
   })
 }

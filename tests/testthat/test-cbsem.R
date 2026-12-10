@@ -81,3 +81,33 @@ test_that("CB-SEM flows through jobs, reports and the app", {
     expect_false(state$cbsem$cfa)
   })
 })
+
+test_that("CB-SEM runs on its own, without PLS-SEM", {
+  skip_if_not_installed("lavaan")
+  out <- pl_run_job(list(spec = models$simple, data = corp, settings = set99, engine = "native", method = "cbsem",
+                         diagnostics = TRUE, cbsem = list(cfa = FALSE)))
+  expect_true(out$result$cbsem_only)
+  expect_null(out$boot)
+  expect_equal(out$result$paths$coef, out$cbsem$paths$std)
+  tb <- pl_report_tables(out$result, cbsem = out$cbsem)
+  expect_false(any(c("Path coefficients", "HTMT", "Outer weights", "Model fit") %in% names(tb)))
+  expect_true(all(c("Overview", "CB-SEM: path coefficients", "CB-SEM: model fit", "CB-SEM: admissibility checks",
+                    "Diagnostics: multivariate normality (Mardia)") %in% names(tb)))
+  g <- diagram_graph(out$result$spec, out$result)
+  expect_true(any(g$edges$label == sprintf("%.3f", out$cbsem$paths$std[1])))
+  expect_match(pathlab:::job_summary(list(method = "cbsem", cbsem = list(cfa = TRUE, estimator = "MLR"))), "CFA only")
+  # a failed CB-SEM fails the run (it is the only analysis)
+  expect_error(pl_run_job(list(spec = models$extended, data = corp, settings = set99, method = "cbsem", cbsem = list())), "formative")
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99", `model-m_name` = "s", `model-m_example` = "simple")
+    session$setInputs(`run-method` = "cbsem", `run-scheme` = "path", `run-max_iter` = 3000, `run-stop` = "7",
+                      `run-missing` = "mean", `run-engine` = "native", `run-consistent` = FALSE,
+                      `run-boot` = TRUE, `run-predict` = TRUE, `run-alpha` = "0.05", `run-seed` = 1, `run-nboot` = 100,
+                      `run-cbsem` = FALSE, `run-cb_model` = "cfa", `run-cb_estimator` = "MLR", `run-cb_missing` = "listwise",
+                      `run-cb_iter` = 1000, `run-cb_mean` = FALSE, `run-cb_formative` = FALSE, `run-cb_boot` = FALSE,
+                      `run-background` = FALSE, `run-run` = 1)
+    expect_true(state$result$cbsem_only)
+    expect_true(state$cbsem$cfa)
+    expect_null(state$boot); expect_null(state$predict)
+  })
+})

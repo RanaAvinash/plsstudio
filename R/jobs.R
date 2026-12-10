@@ -29,6 +29,7 @@ pl_run_job <- function(job, progress = NULL) {
   stage <- function(msg) { prog(at, msg); s0 <- at; at <<- at + share; function(f) prog(s0 + share * f) }
   attempt <- function(expr) tryCatch(withCallingHandlers(expr, warning = function(w) invokeRestart("muffleWarning")),
                                      error = function(e) conditionMessage(e))
+  if (identical(job$method, "cbsem")) return(run_cbsem_job(job, prog, attempt))
   prog(0, "Estimating the model")
   res <- pl_estimate(job$spec, job$data, job$settings, job$engine)
   if (isTRUE(job$diagnostics)) {
@@ -148,6 +149,38 @@ pl_run_job <- function(job, progress = NULL) {
        pca = val(pca), pca_error = err(pca))
 }
 
+# CB-SEM (or CFA) on its own, without PLS-SEM. The CB-SEM estimates stand
+# in for the PLS result, so the results view, diagram and reports work.
+run_cbsem_job <- function(job, prog, attempt) {
+  cs <- if (!is.null(job$boot_spec)) job$boot_spec else job$spec
+  a <- if (is.null(job$cbsem)) list() else job$cbsem
+  prog(0.05, if (isTRUE(a$cfa)) "Confirmatory factor analysis" else "CB-SEM")
+  cb <- do.call(pl_cbsem, c(list(cs, job$data, job$settings), a))
+  cb$lavaan <- NULL
+  res <- cbsem_as_result(cb, cs, job$settings)
+  if (isTRUE(job$diagnostics)) {
+    d <- attempt(pl_diagnostics(cs, job$data, job$settings))
+    if (is.character(d)) res$diagnostics_error <- d else res$diagnostics <- d
+  }
+  pca <- if (!is.null(job$pca)) attempt(do.call(pl_pca, c(list(job$data, settings = job$settings, spec = cs), job$pca)))
+  prog(1, "Done")
+  list(result = res, cbsem = cb, pca = if (!is.character(pca)) pca, pca_error = if (is.character(pca)) pca)
+}
+
+# A minimal result object from CB-SEM standardised estimates (for the
+# diagram and the report); `cbsem_only` marks it
+cbsem_as_result <- function(cb, spec, settings) {
+  ld <- cb$loadings
+  ol <- data.frame(construct = ld$construct, indicator = ld$indicator, value = ld$std, stringsAsFactors = FALSE)
+  paths <- if (nrow(cb$paths)) data.frame(from = cb$paths$from, to = cb$paths$to, coef = cb$paths$std, stringsAsFactors = FALSE)
+           else data.frame(from = character(), to = character(), coef = numeric())
+  structure(list(engine = "lavaan", cbsem_only = TRUE, converged = TRUE, iterations = NA, n = cb$n,
+                 settings = settings, spec = if (cb$cfa) spec_main_effects(spec) else spec,
+                 paths = paths, outer_loadings = ol, outer_weights = ol,
+                 r2 = data.frame(construct = cb$r2$construct, r2 = cb$r2$r2, r2_adj = rep(NA_real_, nrow(cb$r2)))),
+            class = "pl_result")
+}
+
 #' Start a calculation in a background R process
 #'
 #' Returns a job handle. Poll it with `pl_job_poll()`, cancel it with
@@ -221,6 +254,8 @@ print.pl_job <- function(x, ...) {
 
 job_summary <- function(job) {
   s <- job$settings
+  if (identical(job$method, "cbsem"))
+    return(paste0(if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " only (", job$cbsem$estimator, ")"))
   paste0(job$engine, ", ", s$weighting_scheme, " scheme",
          if (isTRUE(s$consistent)) ", PLSc" else "",
          if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "",
