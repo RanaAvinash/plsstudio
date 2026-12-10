@@ -124,10 +124,11 @@ diagram_graph <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) 
   list(nodes = nodes, edges = edges)
 }
 
-#' Colours for constructs in the diagram
+#' Colours for constructs and indicators in the diagram
 #'
 #' Named fill and border pairs. The default for each kind of construct is
-#' used unless the model's `style` picks another. The set is chosen to stay
+#' used unless the model's `style` picks another (keyed by construct name,
+#' or by `"i:<indicator>"` for an indicator). The set is chosen to stay
 #' distinguishable with the common forms of colour blindness.
 diagram_palette <- function() {
   list(teal = c("#ccfbf1", "#0f766e"), amber = c("#fef3c7", "#b45309"), blue = c("#dbeafe", "#1d4ed8"),
@@ -149,7 +150,9 @@ diagram_colors <- function(nodes, style) {
   bg <- vapply(key, function(k) if (nzchar(k)) pal[[k]][1] else "", "", USE.NAMES = FALSE)
   bd <- vapply(key, function(k) if (nzchar(k)) pal[[k]][2] else "", "", USE.NAMES = FALSE)
   ind <- nodes$group == "Indicator"; note <- nodes$group == "Note"
-  bg[ind] <- "#f8fafc"; bd[ind] <- "#94a3b8"
+  # indicators are grey unless the model's style gives them a colour
+  plain <- ind & !vapply(nodes$id, function(id) isTRUE(style[[id]]$color %in% names(pal)), TRUE)
+  bg[plain] <- "#f8fafc"; bd[plain] <- "#94a3b8"
   bg[note] <- "#fefce8"; bd[note] <- "#ca8a04"
   nodes$color.background <- bg; nodes$color.border <- bd
   nodes$color.highlight.background <- bg; nodes$color.highlight.border <- rep("#0f172a", nrow(nodes))
