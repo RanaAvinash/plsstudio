@@ -14,6 +14,12 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     for (k in cons) out[[k]] <- ifelse(d$construct == k, d[[val]], NA)
     r(out)
   }
+  cb_only <- isTRUE(res$cbsem_only)
+  if (cb_only) {
+    # CB-SEM run on its own: only the CB-SEM tables (and diagnostics, PCA)
+    tables <- list("Overview" = data.frame(item = "Analysis",
+      value = if (isTRUE(cbsem$cfa)) "CFA (covariance-based)" else "CB-SEM (covariance-based)"))
+  } else {
   te <- res$total_effects
   nz <- which(abs(te) > 0, arr.ind = TRUE)
   tables <- list(
@@ -38,6 +44,7 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     "Outer VIF" = r(stats::setNames(res$vif_outer, c("construct", "indicator", "VIF"))),
     "Construct correlations" = mat(res$construct_cor, "construct"))
   tables[["Total effects"]] <- tables[["Total effects"]][order(tables[["Total effects"]]$to), ]
+  }
   if (!is.null(res$model_fit)) tables[["Model fit"]] <- r(stats::setNames(res$model_fit, c("measure", "saturated model", "estimated model")))
   fb <- boot$fit_boot
   if (!is.null(fb)) tables[["Model fit: bootstrap (HI95, HI99)"]] <- r(stats::setNames(fb$table,
@@ -53,7 +60,7 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
         c("case", "row", "Mahalanobis D2", "p", "outlier")))
     }
   }
-  if (nrow(res$indirect)) {
+  if (!cb_only && nrow(res$indirect)) {
     tables[["Specific indirect effects"]] <- r(stats::setNames(res$indirect[c("path", "effect")], c("path", "indirect effect")))
     tables[["Total indirect effects"]] <- r(stats::setNames(res$total_indirect, c("from", "to", "total indirect effect")))
   }
