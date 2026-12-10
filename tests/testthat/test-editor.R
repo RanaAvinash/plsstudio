@@ -161,3 +161,31 @@ test_that("editor adds, moves, edits and deletes notes and sets colours", {
     expect_length(state$notes, 0); expect_length(state$style, 0)
   })
 })
+
+test_that("indicators can be coloured one by one or with their construct", {
+  m <- models$simple
+  s <- pl_spec(m$constructs, m$paths, style = list(`i:comp_1` = list(color = "rose"), LIKE = list(color = "blue")))
+  g <- diagram_graph(s)
+  pal <- diagram_palette()
+  bg <- function(id) g$nodes$color.background[g$nodes$id == id]
+  expect_equal(bg("i:comp_1"), pal$rose[1])
+  expect_equal(bg("i:comp_2"), "#f8fafc")
+  expect_match(pl_diagram_svg(s), pal$rose[1], fixed = TRUE)
+  expect_equal(pl_spec_from_json(pl_spec_to_json(s))$style[["i:comp_1"]]$color, "rose")
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99", `model-m_name` = "m", `model-m_example` = "simple")
+    session$setInputs(`model-dbl` = list(node = "i:cusa"))
+    session$setInputs(`model-i_color` = "green", `model-i_save` = 1)
+    expect_equal(state$style[["i:cusa"]]$color, "green")
+    session$setInputs(`model-dbl` = list(node = "LIKE"))
+    session$setInputs(`model-e_name` = "LIKE", `model-e_mode` = "A", `model-e_ind` = paste0("like_", 1:3),
+                      `model-e_color` = "violet", `model-e_icolor` = "construct", `model-e_save` = 1)
+    expect_equal(vapply(paste0("i:like_", 1:3), function(k) state$style[[k]]$color, ""), rep("violet", 3), ignore_attr = TRUE)
+    session$setInputs(`model-dbl` = list(node = "LIKE"))
+    session$setInputs(`model-e_icolor` = "", `model-e_save` = 2)
+    expect_null(state$style[["i:like_1"]])
+    expect_equal(state$style$LIKE$color, "violet")
+    session$setInputs(`model-undo` = 1)
+    expect_equal(state$style[["i:like_1"]]$color, "violet")
+  })
+})
