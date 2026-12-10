@@ -196,10 +196,15 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[[paste0(lab, ": latent variable correlations")]] <- mat(cbsem$latent_cor, "construct")
     if (nrow(cbsem$covariances)) tables[[paste0(lab, ": latent covariances")]] <- r(ci(cbsem$covariances))
     if (!is.null(cbsem$modindices)) tables[[paste0(lab, ": modification indices")]] <- r(cbsem$modindices)
+    if (!is.null(cbsem$simple_slopes)) tables[[paste0(lab, ": simple slopes")]] <- r(stats::setNames(cbsem$simple_slopes,
+      c("interaction", "independent", "moderator", "outcome", "moderator level (SD)", "slope (unstandardized)")))
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
-      item = c(paste(lab, "estimator"), paste(lab, "missing values"), paste(lab, "observations"), paste(lab, "standard errors")),
+      item = c(paste(lab, "estimator"), paste(lab, "missing values"), paste(lab, "observations"), paste(lab, "standard errors"),
+               if (!is.null(cbsem$interaction)) paste(lab, "interaction terms")),
       value = c(cbsem$estimator, cbsem$missing, cbsem$n,
-                if (cbsem$se == "bootstrap") sprintf("bootstrap (%d)", cbsem$nboot) else "standard")))
+                if (cbsem$se == "bootstrap") sprintf("bootstrap (%d)", cbsem$nboot) else "standard",
+                if (!is.null(cbsem$interaction)) sprintf("%s product indicators, %s pairs",
+                  c(dblcent = "double-mean-centred", rca = "residual-centred")[[cbsem$interaction$method]], cbsem$interaction$pairs))))
   }
   if (!is.null(gsca)) {
     bn <- function(d) { names(d)[names(d) == "boot_mean"] <- "bootstrap mean"; names(d)[names(d) == "lower"] <- "CI low"
