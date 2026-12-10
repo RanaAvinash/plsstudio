@@ -21,8 +21,11 @@
 #' effects, the fit measures (chi-square, scaled and robust versions for
 #' robust estimators, CFI, TLI, RMSEA with its interval, SRMR, GFI, AGFI,
 #' NFI, AIC, BIC), Cronbach's alpha, composite reliability (rho_c from the
-#' standardised loadings), AVE, the Fornell-Larcker criterion and the
-#' largest modification indices.
+#' standardised loadings), AVE, the Fornell-Larcker criterion, the
+#' largest modification indices and diagnostics: admissibility checks
+#' (convergence, Heywood cases, standardised loadings above 1, positive
+#' definite matrices) and the largest standardised residual correlations
+#' (lavaan's `lavResiduals`, Bentler type).
 pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
                      estimator = c("ML", "MLM", "MLMVS", "MLMV", "MLR", "GLS", "ULS", "DWLS", "WLS"),
                      missing = c("listwise", "fiml", "mean"), formative = c("stop", "reflective"),
@@ -110,7 +113,7 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
   }, error = function(e) NULL)
   structure(list(paths = paths, loadings = loadings, covariances = covs, r2 = r2, fit = fitm,
                  reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot,
-                 modindices = mi, syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
+                 modindices = mi, diagnostics = cbsem_diagnostics(fit, spec), syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
                  se = se, nboot = if (se == "bootstrap") nboot, n = lavaan::lavInspect(fit, "nobs"),
                  lavaan = fit),
             class = "pl_cbsem")

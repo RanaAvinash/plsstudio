@@ -38,6 +38,21 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     "Outer VIF" = r(stats::setNames(res$vif_outer, c("construct", "indicator", "VIF"))),
     "Construct correlations" = mat(res$construct_cor, "construct"))
   tables[["Total effects"]] <- tables[["Total effects"]][order(tables[["Total effects"]]$to), ]
+  if (!is.null(res$model_fit)) tables[["Model fit"]] <- r(stats::setNames(res$model_fit, c("measure", "saturated model", "estimated model")))
+  fb <- boot$fit_boot
+  if (!is.null(fb)) tables[["Model fit: bootstrap (HI95, HI99)"]] <- r(stats::setNames(fb$table,
+    c("model", "measure", "original", "bootstrap mean", "HI95", "HI99", "p")))
+  dg <- res$diagnostics
+  if (!is.null(dg)) {
+    tables[["Diagnostics: univariate normality"]] <- r(stats::setNames(dg$univariate,
+      c("indicator", "skewness", "excess kurtosis", "Shapiro-Wilk W", "Shapiro-Wilk p")))
+    if (!is.null(dg$mardia)) tables[["Diagnostics: multivariate normality (Mardia)"]] <- r(dg$mardia)
+    if (!is.null(dg$outliers)) {
+      o <- dg$outliers[dg$outliers$outlier | seq_len(nrow(dg$outliers)) <= 10, c("case", "row", "mahalanobis_d2", "p", "outlier")]
+      tables[[sprintf("Diagnostics: outliers (Mahalanobis, p < %g)", dg$outlier_p)]] <- r(stats::setNames(o,
+        c("case", "row", "Mahalanobis D2", "p", "outlier")))
+    }
+  }
   if (nrow(res$indirect)) {
     tables[["Specific indirect effects"]] <- r(stats::setNames(res$indirect[c("path", "effect")], c("path", "indirect effect")))
     tables[["Total indirect effects"]] <- r(stats::setNames(res$total_indirect, c("from", "to", "total indirect effect")))
@@ -196,6 +211,13 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[[paste0(lab, ": latent variable correlations")]] <- mat(cbsem$latent_cor, "construct")
     if (nrow(cbsem$covariances)) tables[[paste0(lab, ": latent covariances")]] <- r(ci(cbsem$covariances))
     if (!is.null(cbsem$modindices)) tables[[paste0(lab, ": modification indices")]] <- r(cbsem$modindices)
+    cd <- cbsem$diagnostics
+    if (!is.null(cd)) {
+      tables[[paste0(lab, ": admissibility checks")]] <- cd$checks
+      if (!is.null(cd$residuals)) tables[[paste0(lab, ": largest residual correlations")]] <- r(stats::setNames(cd$residuals,
+        c("indicator 1", "indicator 2", "residual correlation", "standardized residual (z)", "|z| > 2.58")))
+      if (!is.null(cd$residual_summary)) tables[[paste0(lab, ": residual summary")]] <- r(cd$residual_summary)
+    }
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = c(paste(lab, "estimator"), paste(lab, "missing values"), paste(lab, "observations"), paste(lab, "standard errors")),
       value = c(cbsem$estimator, cbsem$missing, cbsem$n,

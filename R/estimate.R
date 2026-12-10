@@ -254,6 +254,7 @@ pl_assess <- function(spec, fit, light = FALSE) {
        paths = paths, r2 = r2, f2 = f2, vif_inner = vif_inner, vif_outer = vif_outer,
        total_effects = total, indirect = indirect, total_indirect = total_indirect,
        construct_cor = R, reliability = rel, htmt = htmt,
+       model_fit = assess_model_fit(spec, S, loadings, weights, R, paths, n),
        fornell_larcker = fl, scores = Y)
 }
 
@@ -276,6 +277,7 @@ pl_take_consistent <- function(res, fit, spec) {
     res$r2$r2_adj <- fit$native$Estimates$R2adj[res$r2$construct]
   }
   res$consistent_note <- "Paths, loadings and R2 are PLSc (disattenuated); other tables use composite scores."
+  res$model_fit <- NULL  # defined here for PLS composites, not for the PLSc factor model
   res
 }
 

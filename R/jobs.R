@@ -6,7 +6,9 @@
 #' @param job a list with `spec`, `data`, `settings`, `engine`, and
 #'   optionally `boot` (a list of `pl_bootstrap()` arguments: nboot, ci,
 #'   alpha, seed, cores) and `boot_spec` (the spec to bootstrap, if it
-#'   differs from `spec`, e.g. for PLSc), and `predict` (a list of
+#'   differs from `spec`, e.g. for PLSc; `boot$fit = TRUE` adds the
+#'   Bollen-Stine fit bootstrap), `diagnostics = TRUE` (normality and
+#'   outliers, see `pl_diagnostics()`), and `predict` (a list of
 #'   `pl_predict()` arguments: folds, reps, approach, seed, alternative)
 #'   and `ipma` (target, scale_min, scale_max, predecessors) and `mga`
 #'   (group, levels, nboot, nperm, seed, alpha, cores), `fimix` (K, nstart,
@@ -29,6 +31,10 @@ pl_run_job <- function(job, progress = NULL) {
                                      error = function(e) conditionMessage(e))
   prog(0, "Estimating the model")
   res <- pl_estimate(job$spec, job$data, job$settings, job$engine)
+  if (isTRUE(job$diagnostics)) {
+    d <- attempt(pl_diagnostics(job$spec, job$data, job$settings))
+    if (is.character(d)) res$diagnostics_error <- d else res$diagnostics <- d
+  }
   boot <- NULL
   if (!is.null(job$boot)) {
     b <- job$boot
@@ -36,6 +42,13 @@ pl_run_job <- function(job, progress = NULL) {
     boot <- pl_bootstrap(if (is.null(job$boot_spec)) job$spec else job$boot_spec, job$data, job$settings,
                          nboot = b$nboot, ci = b$ci, alpha = b$alpha, seed = b$seed,
                          cores = b$cores, engine = "native", progress = p)
+    # Bollen-Stine bootstrap of the fit measures (HI95, HI99), where it applies
+    fs <- if (is.null(job$boot_spec)) job$spec else job$boot_spec
+    if (isTRUE(b$fit) && !length(fs$interactions) && !length(fs$hocs) && !isTRUE(job$settings$consistent)) {
+      prog(at, "Bootstrapping the model fit")
+      fb <- attempt(pl_fit_bootstrap(fs, job$data, job$settings, nboot = b$nboot, seed = b$seed))
+      if (is.character(fb)) boot$fit_boot_error <- fb else boot$fit_boot <- fb
+    }
   }
   pred <- NULL
   if (!is.null(job$predict)) {
