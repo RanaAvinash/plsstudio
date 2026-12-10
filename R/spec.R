@@ -75,8 +75,9 @@ pl_hoc <- function(name, dimensions, type = c("reflective", "formative"),
 
 #' `layout` optionally fixes where constructs are drawn: a named list,
 #' one `list(x =, y =)` per construct name (set by the model editor).
-#' `style` sets construct colours: a named list, one `list(color =)` per
-#' construct, with a colour name from `diagram_palette()`. `notes` are text
+#' `style` sets colours: a named list, one `list(color =)` per construct
+#' (named by the construct) or indicator (named `"i:<indicator>"`), with a
+#' colour name from `diagram_palette()`. `notes` are text
 #' notes on the canvas: a list of `list(id =, text =, x =, y =)`. Layout,
 #' style and notes only change the drawing, never the estimates.
 pl_spec <- function(constructs, paths, name = "model", interactions = list(), hocs = list(), layout = NULL,

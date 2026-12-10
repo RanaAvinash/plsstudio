@@ -15,7 +15,10 @@ boot_fast_ok <- function(spec, settings, engine) {
     !length(spec$interactions) && !length(spec$hocs) && !anyDuplicated(ind)
 }
 
-boot_fast_estimator <- function(spec, settings, orig) {
+# PLS estimation from an indicator correlation matrix: returns a function
+# of S giving the weights W (p x J), indicator-construct correlations C
+# (S W), construct correlations R, paths Bm and R2, or an error.
+cor_pls <- function(spec, settings) {
   nm <- spec_names(spec)
   J <- length(nm)
   blocks <- lapply(spec$constructs, `[[`, "indicators"); names(blocks) <- nm
@@ -32,12 +35,65 @@ boot_fast_estimator <- function(spec, settings, orig) {
   succ <- lapply(seq_len(J), function(j) which(A[j, ] == 1))
   scheme <- settings$weighting_scheme
   max_iter <- settings$max_iter; stop_crit <- settings$stop_criterion
-  # Position of each weight in the p x J weight matrix
   wpos <- cbind(seq_len(p), rep(seq_len(J), lengths(blocks)))
   endo <- unique(E$to)
   endo_i <- match(endo, nm)
   pred_e <- lapply(endo, function(t) match(E$from[E$to == t], nm))
+  scale_cols <- function(W, S) {
+    for (j in seq_len(J)) {
+      b <- bi[[j]]; w <- W[b, j]
+      W[b, j] <- w / sqrt(drop(crossprod(w, S[b, b, drop = FALSE] %*% w)))
+    }
+    W
+  }
+  est <- function(S) {
+    W <- matrix(0, p, J)
+    W[wpos] <- 1
+    W <- scale_cols(W, S)
+    Sinv <- lapply(seq_len(J), function(j) if (modeB[j]) solve(S[bi[[j]], bi[[j]]]) else NULL)
+    for (it in seq_len(max_iter)) {
+      C <- S %*% W
+      R <- crossprod(W, C)
+      Ein <- matrix(0, J, J)
+      for (j in seq_len(J)) {
+        if (scheme == "centroid") Ein[j, nb[[j]]] <- sign(R[j, nb[[j]]])
+        else if (scheme == "factorial") Ein[j, nb[[j]]] <- R[j, nb[[j]]]
+        else {
+          pr <- pred[[j]]; su <- succ[[j]]
+          if (length(pr)) Ein[j, pr] <- solve(R[pr, pr, drop = FALSE], R[pr, j])
+          if (length(su)) Ein[j, su] <- R[j, su]
+        }
+      }
+      Tm <- C %*% t(Ein)
+      Wn <- matrix(0, p, J)
+      for (j in seq_len(J)) {
+        b <- bi[[j]]
+        Wn[b, j] <- if (modeB[j]) Sinv[[j]] %*% Tm[b, j] else Tm[b, j]
+      }
+      Wn <- scale_cols(Wn, S)
+      change <- sum(abs(Wn[wpos] - W[wpos]))
+      W <- Wn
+      if (!is.finite(change)) stop("not finite")
+      if (change < stop_crit) break
+    }
+    C <- S %*% W
+    R <- crossprod(W, C)
+    Bm <- matrix(0, J, J)
+    r2 <- numeric(J)
+    for (k in seq_along(endo_i)) {
+      t <- endo_i[k]; pr <- pred_e[[k]]
+      b <- solve(R[pr, pr, drop = FALSE], R[pr, t])
+      Bm[pr, t] <- b
+      r2[t] <- sum(b * R[pr, t])
+    }
+    list(W = W, C = C, R = R, B = Bm, r2 = r2)
+  }
+  list(est = est, nm = nm, J = J, blocks = blocks, modes = modes, ind = ind, p = p, bi = bi, wpos = wpos)
+}
 
+boot_fast_estimator <- function(spec, settings, orig) {
+  cp <- cor_pls(spec, settings)
+  nm <- cp$nm; J <- cp$J; ind <- cp$ind; bi <- cp$bi
   # Map every statistic in the original vector to where it comes from
   key <- do.call(rbind, lapply(strsplit(paste0(names(orig), "|"), "|", fixed = TRUE),
                                function(k) c(k, "", "")[1:3]))
@@ -62,58 +118,13 @@ boot_fast_estimator <- function(spec, settings, orig) {
   refl <- unique(c(htmt_ij))
   len <- length(orig)
 
-  scale_cols <- function(W, S) {
-    for (j in seq_len(J)) {
-      b <- bi[[j]]; w <- W[b, j]
-      W[b, j] <- w / sqrt(drop(crossprod(w, S[b, b, drop = FALSE] %*% w)))
-    }
-    W
-  }
-
   function(d) {
     out <- rep(NA_real_, len)
     S <- suppressWarnings(stats::cor(d[, ind, drop = FALSE]))
     if (anyNA(S)) return(out)
     res <- tryCatch({
-      W <- matrix(0, p, J)
-      W[wpos] <- 1
-      W <- scale_cols(W, S)
-      Sinv <- lapply(seq_len(J), function(j) if (modeB[j]) solve(S[bi[[j]], bi[[j]]]) else NULL)
-      for (it in seq_len(max_iter)) {
-        C <- S %*% W
-        R <- crossprod(W, C)
-        Ein <- matrix(0, J, J)
-        for (j in seq_len(J)) {
-          if (scheme == "centroid") Ein[j, nb[[j]]] <- sign(R[j, nb[[j]]])
-          else if (scheme == "factorial") Ein[j, nb[[j]]] <- R[j, nb[[j]]]
-          else {
-            pr <- pred[[j]]; su <- succ[[j]]
-            if (length(pr)) Ein[j, pr] <- solve(R[pr, pr, drop = FALSE], R[pr, j])
-            if (length(su)) Ein[j, su] <- R[j, su]
-          }
-        }
-        Tm <- C %*% t(Ein)
-        Wn <- matrix(0, p, J)
-        for (j in seq_len(J)) {
-          b <- bi[[j]]
-          Wn[b, j] <- if (modeB[j]) Sinv[[j]] %*% Tm[b, j] else Tm[b, j]
-        }
-        Wn <- scale_cols(Wn, S)
-        change <- sum(abs(Wn[wpos] - W[wpos]))
-        W <- Wn
-        if (!is.finite(change)) stop("not finite")
-        if (change < stop_crit) break
-      }
-      L <- S %*% W
-      R <- crossprod(W, L)
-      Bm <- matrix(0, J, J)
-      r2 <- numeric(J)
-      for (k in seq_along(endo_i)) {
-        t <- endo_i[k]; pr <- pred_e[[k]]
-        b <- solve(R[pr, pr, drop = FALSE], R[pr, t])
-        Bm[pr, t] <- b
-        r2[t] <- sum(b * R[pr, t])
-      }
+      e <- cp$est(S)
+      W <- e$W; L <- e$C; Bm <- e$B; r2 <- e$r2
       out[pos$path] <- Bm[path_ij]
       out[pos$weight] <- W[weight_ij]
       out[pos$loading] <- L[loading_ij]

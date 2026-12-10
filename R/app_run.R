@@ -88,7 +88,12 @@ mod_run_ui <- function(id) {
       shiny::selectInput(ns("ci"), "Confidence interval", c("Percentile" = "percentile", "Bias-corrected and accelerated (BCa)" = "bca")),
       shiny::selectInput(ns("alpha"), "Significance level", c("0.05" = 0.05, "0.01" = 0.01, "0.10" = 0.10)),
       shiny::numericInput(ns("seed"), "Random seed (fixed)", 123),
-      shiny::numericInput(ns("cores"), "Parallel workers", max(1, parallel::detectCores() - 1), min = 1)),
+      shiny::numericInput(ns("cores"), "Parallel workers", max(1, parallel::detectCores() - 1), min = 1),
+      shiny::checkboxInput(ns("fit_boot"), "Bootstrap the model fit (HI95, HI99)", TRUE),
+      shiny::helpText("Bollen-Stine bootstrap of SRMR, d_ULS and d_G with the same subsamples and seed; models without interaction terms or higher-order constructs.")),
+    bslib::card(bslib::card_header("Diagnostics"),
+      shiny::checkboxInput(ns("diagnostics"), "Normality and outlier diagnostics", TRUE),
+      shiny::helpText("Skewness, kurtosis and Shapiro-Wilk per indicator, Mardia's multivariate tests and Mahalanobis outliers. Model fit (SRMR, d_ULS, d_G, chi-square, NFI, rms_theta) is always reported; CB-SEM adds admissibility checks and residuals.")),
     bslib::card(bslib::card_header("PLSpredict and CVPAT"),
       shiny::checkboxInput(ns("predict"), "Run PLSpredict and CVPAT", FALSE),
       shiny::numericInput(ns("p_folds"), "Number of folds", 10, min = 2, step = 1),
@@ -223,7 +228,7 @@ mod_run_server <- function(id, state, go_results) {
                          stop_criterion = 10^-as.numeric(input$stop), missing = input$missing,
                          missing_value = state$missing_value, consistent = isTRUE(input$consistent))
       boot <- if (isTRUE(input$boot)) list(nboot = input$nboot, ci = input$ci, alpha = as.numeric(input$alpha),
-                                           seed = input$seed, cores = input$cores)
+                                           seed = input$seed, cores = input$cores, fit = isTRUE(input$fit_boot))
       pred <- if (isTRUE(input$predict)) list(folds = input$p_folds, reps = input$p_reps, approach = input$p_approach,
                                               seed = input$seed, alternative = input$p_alt)
       ipma <- if (isTRUE(input$ipma)) {
@@ -238,7 +243,7 @@ mod_run_server <- function(id, state, go_results) {
       pos <- if (isTRUE(input$pos)) list(K = input$pos_k, nstart = input$seg_starts, seed = input$seed)
       bargs <- list(nboot = input$nboot, alpha = as.numeric(input$alpha), seed = input$seed)
       list(spec = s, boot_spec = state$spec, data = state$data, settings = set, engine = eng, boot = boot,
-           predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos,
+           predict = pred, ipma = ipma, mga = mga, fimix = fimix, pos = pos, diagnostics = isTRUE(input$diagnostics),
            cta = if (isTRUE(input$cta)) bargs, copula = if (isTRUE(input$copula)) bargs,
            nca = if (isTRUE(input$nca)) {
              fixed <- identical(input$ipma_range, "fixed")

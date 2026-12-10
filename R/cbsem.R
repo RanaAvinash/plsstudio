@@ -31,8 +31,11 @@
 #' effects, the fit measures (chi-square, scaled and robust versions for
 #' robust estimators, CFI, TLI, RMSEA with its interval, SRMR, GFI, AGFI,
 #' NFI, AIC, BIC), Cronbach's alpha, composite reliability (rho_c from the
-#' standardised loadings), AVE, the Fornell-Larcker criterion and the
-#' largest modification indices.
+#' standardised loadings), AVE, the Fornell-Larcker criterion, the
+#' largest modification indices and diagnostics: admissibility checks
+#' (convergence, Heywood cases, standardised loadings above 1, positive
+#' definite matrices) and the largest standardised residual correlations
+#' (lavaan's `lavResiduals`, Bentler type).
 pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
                      estimator = c("ML", "MLM", "MLMVS", "MLMV", "MLR", "GLS", "ULS", "DWLS", "WLS"),
                      missing = c("listwise", "fiml", "mean"), formative = c("stop", "reflective"),
@@ -124,7 +127,7 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
   slopes <- cbsem_simple_slopes(spec, paths, fit, pi)
   out <- structure(list(paths = paths, loadings = loadings, covariances = covs, r2 = r2, fit = fitm,
                  reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot,
-                 modindices = mi, syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
+                 modindices = mi, diagnostics = cbsem_diagnostics(fit, spec), syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
                  se = se, nboot = if (se == "bootstrap") nboot, n = lavaan::lavInspect(fit, "nobs"),
                  simple_slopes = slopes, interaction = if (length(pi$items)) list(method = interaction, pairs = pairs),
                  lavaan = fit),
@@ -195,7 +198,8 @@ cbsem_rename <- function(x, safe) {
   ren <- function(v) { i <- match(v, names(map)); ifelse(is.na(i), v, map[i]) }
   for (k in names(x)) {
     v <- x[[k]]
-    if (is.data.frame(v)) { for (cc in names(v)) if (is.character(v[[cc]])) v[[cc]] <- ren(v[[cc]]); x[[k]] <- v }
+    if (is.list(v) && !is.data.frame(v) && k == "diagnostics") x[[k]] <- cbsem_rename(v, safe)
+    else if (is.data.frame(v)) { for (cc in names(v)) if (is.character(v[[cc]])) v[[cc]] <- ren(v[[cc]]); x[[k]] <- v }
     else if (is.matrix(v) && !is.null(dimnames(v))) { dimnames(v) <- lapply(dimnames(v), function(d) if (is.null(d)) d else ren(d)); x[[k]] <- v }
   }
   x

@@ -80,7 +80,7 @@ mod_model_ui <- function(id) {
                              shiny::icon("download"), "PNG"))),
       shiny::uiOutput(ns("status")),
       shiny::div(id = paste0(ns("diagram"), "_hint"), class = "small text-muted mb-1",
-                 "Drag indicators onto the canvas to create a construct, or onto a construct to add them. Double-click a construct to edit it."),
+                 "Drag indicators onto the canvas to create a construct, or onto a construct to add them. Double-click a construct to edit it, or an indicator to colour it."),
       bslib::layout_columns(col_widths = c(2, 10), class = "pl-editor",
         shiny::div(class = "pl-chips", shiny::strong(class = "small", "Indicators"),
                    shiny::div(class = "small text-muted mb-1", "Click to select (Shift, Ctrl for several), then drag."),
@@ -252,9 +252,18 @@ mod_model_server <- function(id, state) {
             shiny::modalButton("Cancel"),
             shiny::actionButton(ns("n_save"), "Save", class = "btn-primary")))))
       }
+      if (!is.null(node) && startsWith(node, "i:")) {
+        hist$indicator <- node
+        cur <- state$style[[node]]$color
+        return(shiny::showModal(shiny::modalDialog(title = paste("Indicator", sub("^i:", "", node)), easyClose = TRUE,
+          shiny::selectInput(ns("i_color"), "Colour", c("Default (grey)" = "", stats::setNames(names(diagram_palette()),
+            tools::toTitleCase(names(diagram_palette())))), selected = if (is.null(cur)) "" else cur),
+          footer = shiny::tagList(shiny::modalButton("Cancel"),
+                                  shiny::actionButton(ns("i_save"), "Save", class = "btn-primary")))))
+      }
       nm <- vapply(state$constructs, `[[`, "", "name")
       if (is.null(node) || !node %in% nm) {
-        if (!is.null(node) && !startsWith(node, "i:"))
+        if (!is.null(node))
           shiny::showNotification("Edit higher-order constructs and interaction terms in the sidebar.")
         return()
       }
@@ -269,11 +278,21 @@ mod_model_server <- function(id, state) {
         shiny::selectizeInput(ns("e_ind"), "Indicators", choices = choices, selected = k$indicators, multiple = TRUE),
         shiny::selectInput(ns("e_color"), "Colour", c("Default" = "", stats::setNames(names(diagram_palette()),
           tools::toTitleCase(names(diagram_palette())))), selected = if (is.null(state$style[[k$name]])) "" else state$style[[k$name]]$color),
+        shiny::selectInput(ns("e_icolor"), "Indicator colour", c("Keep as they are" = "keep", "Default (grey)" = "",
+          "Same as the construct" = "construct", stats::setNames(names(diagram_palette()),
+          tools::toTitleCase(names(diagram_palette())))), selected = "keep"),
         footer = shiny::tagList(
           shiny::actionButton(ns("e_delete"), "Delete construct", class = "btn-outline-danger me-auto"),
           shiny::modalButton("Cancel"),
           shiny::actionButton(ns("e_save"), "Save", class = "btn-primary"))))
       hist$editing <- k$name
+    })
+    shiny::observeEvent(input$i_save, {
+      commit()
+      sty <- state$style
+      sty[[hist$indicator]] <- if (isTRUE(nzchar(input$i_color))) list(color = input$i_color) else NULL
+      state$style <- sty
+      shiny::removeModal()
     })
     shiny::observeEvent(input$n_save, {
       commit()
@@ -303,6 +322,10 @@ mod_model_server <- function(id, state) {
       state$constructs <- ks
       sty <- state$style; sty[[old]] <- NULL
       if (isTRUE(nzchar(input$e_color))) sty[[new]] <- list(color = input$e_color)
+      ic <- if (is.null(input$e_icolor)) "keep" else input$e_icolor
+      if (ic == "construct") ic <- if (isTRUE(nzchar(input$e_color))) input$e_color else
+        theme_diagram_groups(if (is.null(state$theme)) "light" else state$theme)[[if (input$e_mode == "B") "Mode B" else "Mode A"]]
+      if (ic != "keep") for (i in input$e_ind) sty[[paste0("i:", i)]] <- if (nzchar(ic)) list(color = ic) else NULL
       state$style <- sty
       if (new != old) {
         ren <- function(x) ifelse(x == old, new, x)
