@@ -41,7 +41,8 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
                      missing = c("listwise", "fiml", "mean"), formative = c("stop", "reflective"),
                      meanstructure = FALSE, max_iter = 1000L,
                      se = c("standard", "bootstrap"), nboot = 1000L, alpha = 0.05, seed = 123L,
-                     interaction = c("dblcent", "rca"), pairs = c("all", "matched")) {
+                     interaction = c("dblcent", "rca"), pairs = c("all", "matched"),
+                     group = NULL, group_levels = NULL) {
   if (!requireNamespace("lavaan", quietly = TRUE)) stop("CB-SEM needs the lavaan package.")
   estimator <- match.arg(estimator); missing <- match.arg(missing); se <- match.arg(se)
   formative <- match.arg(formative); interaction <- match.arg(interaction); pairs <- match.arg(pairs)
@@ -141,9 +142,16 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
       for (k in names(sf)) effects$path <- gsub(sf[[k]], k, effects$path, fixed = TRUE)
     }
   }
+  mga <- NULL; mga_error <- NULL
+  if (!is.null(group) && nzchar(group)) {
+    mga <- tryCatch(cbsem_multigroup(spec, data, settings, set2, group, group_levels, cfa, estimator, missing,
+                                     meanstructure, max_iter, se, nboot, alpha, seed, interaction, pairs),
+                    error = function(e) conditionMessage(e))
+    if (is.character(mga)) { mga_error <- mga; mga <- NULL }
+  }
   slopes <- cbsem_simple_slopes(spec, paths, fit, pi)
   out <- structure(list(paths = paths, loadings = loadings, covariances = covs, variances = variances, r2 = r2, fit = fitm,
-                 reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot, effects = effects,
+                 reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot, effects = effects, mga = mga, mga_error = mga_error,
                  modindices = mi, diagnostics = cbsem_diagnostics(fit, spec), syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
                  se = se, nboot = if (se == "bootstrap") nboot, n = lavaan::lavInspect(fit, "nobs"),
                  simple_slopes = slopes, interaction = if (length(pi$items)) list(method = interaction, pairs = pairs),
@@ -244,10 +252,111 @@ cbsem_variances <- function(pe, lat, est_cols, nice, pick) {
   d
 }
 
+# Multigroup CB-SEM: measurement invariance (configural, metric, scalar,
+# strict; each compared with the step before by a chi-square difference test,
+# scaled for robust estimators, and by changes in CFI and RMSEA) and group
+# differences of the structural paths, estimated with the loadings held equal
+# (metric invariance) and tested pairwise with Wald tests. Missing values and
+# product indicators are handled within each group.
+cbsem_multigroup <- function(spec, data, settings, set2, group, levels, cfa, estimator, missing,
+                             meanstructure, max_iter, se, nboot, alpha, seed, interaction, pairs) {
+  if (!group %in% names(data)) stop("Choose a grouping variable from the data.")
+  data <- as.data.frame(data)
+  gv <- data[[group]]
+  if (!is.na(settings$missing_value)) gv[!is.na(gv) & gv == settings$missing_value] <- NA
+  keep <- !is.na(gv)
+  if (length(levels)) keep <- keep & as.character(gv) %in% as.character(levels)
+  d <- data[keep, , drop = FALSE]; gv <- as.character(gv[keep])
+  levs <- if (length(levels)) as.character(levels) else sort(unique(gv))
+  levs <- levs[levs %in% gv]
+  if (length(levs) < 2) stop("The grouping variable needs at least two groups with data.")
+  ind <- unlist(lapply(spec$constructs, `[[`, "indicators"))
+  parts <- lapply(levs, function(l) {
+    dl <- d[gv == l, , drop = FALSE]
+    Xl <- if (missing == "fiml") {
+      Z <- as.data.frame(dl[ind])
+      if (!is.na(settings$missing_value)) Z[] <- lapply(Z, function(v) { v[!is.na(v) & v == settings$missing_value] <- NA; v })
+      Z
+    } else prepare_data(spec, dl, set2)
+    pl <- cbsem_products(spec, Xl, interaction, pairs)
+    if (length(pl$items)) Xl <- cbind(Xl, pl$data)
+    Xl$.pl_group <- l
+    list(X = Xl, pi = pl)
+  })
+  X <- do.call(rbind, lapply(parts, `[[`, "X")); rownames(X) <- NULL
+  pi <- parts[[1]]$pi
+  ng <- vapply(levs, function(l) sum(X$.pl_group == l), 1L)
+  small <- ng < length(ind) + 1
+  if (any(small)) stop("Each group needs more cases than indicators; too few in: ", paste(levs[small], collapse = ", "))
+  fitg <- function(syntax, equal, boot = FALSE) {
+    if (boot && !is.null(seed)) set.seed(seed)
+    f <- lavaan::sem(model = syntax, data = X, group = ".pl_group", group.label = levs, group.equal = equal,
+                     estimator = estimator, meanstructure = TRUE,
+                     missing = if (missing == "fiml") "ml" else "listwise",
+                     se = if (boot) "bootstrap" else "standard", bootstrap = nboot,
+                     control = list(iter.max = max_iter), warn = FALSE)
+    if (!lavaan::lavInspect(f, "converged")) stop("The multigroup model did not converge (", paste(equal, collapse = ", "), ").")
+    f
+  }
+  plain <- cbsem_syntax(spec, cfa, pi, groups = length(levs))
+  steps <- list(Configural = character(), Metric = "loadings", Scalar = c("loadings", "intercepts"),
+                Strict = c("loadings", "intercepts", "residuals"))
+  fits <- list()
+  for (k in names(steps)) fits[[k]] <- tryCatch(fitg(plain, steps[[k]]), error = function(e) conditionMessage(e))
+  if (is.character(fits$Configural)) stop(fits$Configural)
+  robust <- estimator %in% c("MLM", "MLMVS", "MLMV", "MLR")
+  fmv <- function(f, m) { v <- lavaan::fitMeasures(f); nm <- if (robust && paste0(m, ".scaled") %in% names(v)) paste0(m, ".scaled") else m; unname(v[nm]) }
+  rows <- list(); prev <- NULL
+  for (k in names(steps)) {
+    f <- fits[[k]]
+    if (is.character(f)) { rows[[k]] <- data.frame(model = k, chisq = NA, df = NA, cfi = NA, rmsea = NA, srmr = NA, d_chisq = NA,
+                                                   d_df = NA, p = NA, d_cfi = NA, d_rmsea = NA, note = f); next }
+    r <- data.frame(model = k, chisq = fmv(f, "chisq"), df = fmv(f, "df"), cfi = fmv(f, "cfi"), rmsea = fmv(f, "rmsea"),
+                    srmr = unname(lavaan::fitMeasures(f)["srmr"]), d_chisq = NA, d_df = NA, p = NA, d_cfi = NA, d_rmsea = NA, note = "")
+    if (!is.null(prev)) {
+      lrt <- suppressWarnings(lavaan::lavTestLRT(fits[[prev]], f))
+      r$d_chisq <- lrt[2, "Chisq diff"]; r$d_df <- lrt[2, "Df diff"]; r$p <- lrt[2, "Pr(>Chisq)"]
+      r$d_cfi <- r$cfi - rows[[prev]]$cfi; r$d_rmsea <- r$rmsea - rows[[prev]]$rmsea
+      r$note <- if (isTRUE(r$p >= alpha)) "Invariant (chi-square difference not significant)"
+                else if (isTRUE(r$d_cfi >= -0.01 && r$d_rmsea <= 0.015)) "Invariant by CFI/RMSEA change (chi-square difference significant)"
+                else "Not invariant"
+    }
+    rows[[k]] <- r; prev <- k
+  }
+  inv <- do.call(rbind, rows); rownames(inv) <- NULL
+  # group paths on the metric-invariance model
+  paths <- NULL; diffs <- NULL
+  if (!cfa && length(spec_edges(spec)$from)) {
+    fm <- fitg(plain, "loadings", boot = se == "bootstrap")
+    pe <- lavaan::parameterEstimates(fm, standardized = TRUE, level = 1 - alpha,
+                                     boot.ci.type = if (se == "bootstrap") "perc" else "norm")
+    reg <- pe[pe$op == "~", ]
+    paths <- data.frame(from = reg$rhs, to = reg$lhs, group = levs[reg$group], estimate = reg$est, se = reg$se,
+                        p = reg$pvalue, ci.lower = reg$ci.lower, ci.upper = reg$ci.upper, std = reg$std.all,
+                        label = reg$label, stringsAsFactors = FALSE)
+    base <- unique(sub("_g[0-9]+$", "", paths$label))
+    pr <- utils::combn(seq_along(levs), 2)
+    out <- list()
+    for (b in base) for (j in seq_len(ncol(pr))) {
+      i1 <- pr[1, j]; i2 <- pr[2, j]
+      a1 <- paths[paths$label == sprintf("%s_g%d", b, i1), ]; a2 <- paths[paths$label == sprintf("%s_g%d", b, i2), ]
+      w <- lavaan::lavTestWald(fm, sprintf("%s_g%d == %s_g%d", b, i1, b, i2))
+      out[[length(out) + 1]] <- data.frame(from = a1$from, to = a1$to, group_1 = levs[i1], group_2 = levs[i2],
+                                           estimate_1 = a1$estimate, estimate_2 = a2$estimate,
+                                           difference = a1$estimate - a2$estimate, wald = unname(w$stat), df = unname(w$df),
+                                           p = unname(w$p.value), stringsAsFactors = FALSE)
+    }
+    diffs <- do.call(rbind, out); rownames(diffs) <- NULL
+    paths$label <- NULL
+  }
+  list(group = group, levels = levs, n = stats::setNames(as.integer(ng), levs), invariance = inv,
+       paths = paths, differences = diffs, se = se, nboot = if (se == "bootstrap") nboot)
+}
+
 cbsem_latent <- function(spec) c(spec_names(spec), vapply(spec$hocs, `[[`, "", "name"), unname(cbsem_safe(spec)))
 
 # lavaan model syntax for a pl_spec
-cbsem_syntax <- function(spec, cfa = FALSE, pi = NULL) {
+cbsem_syntax <- function(spec, cfa = FALSE, pi = NULL, groups = 0L) {
   lines <- character()
   safe <- cbsem_safe(spec)
   for (k in spec$constructs) {
@@ -270,8 +379,10 @@ cbsem_syntax <- function(spec, cfa = FALSE, pi = NULL) {
     sname <- function(v) ifelse(v %in% names(safe), safe[v], v)
     E$from <- sname(E$from); E$to <- sname(E$to)
     E$label <- sprintf("pl_b%d", seq_len(nrow(E)))
-    for (t in unique(E$to)) lines <- c(lines, sprintf("%s ~ %s", t, paste0(E$label[E$to == t], "*", E$from[E$to == t], collapse = " + ")))
-    lines <- c(lines, cbsem_effect_defs(E)$syntax)
+    # one label per group in multigroup models, so paths are free across groups
+    lab <- if (groups > 0) vapply(E$label, function(l) sprintf("c(%s)", paste0(l, "_g", seq_len(groups), collapse = ", ")), "") else E$label
+    for (t in unique(E$to)) lines <- c(lines, sprintf("%s ~ %s", t, paste0(lab[E$to == t], "*", E$from[E$to == t], collapse = " + ")))
+    if (groups == 0) lines <- c(lines, cbsem_effect_defs(E)$syntax)
     # residual centring makes the interaction orthogonal to its exogenous components
     if (!is.null(pi) && identical(pi$method, "rca")) for (it in spec$interactions)
       for (comp in c(it$iv, it$moderator)) if (!comp %in% E$to) lines <- c(lines, sprintf("%s ~~ 0*%s", safe[[it$name]], comp))

@@ -54,6 +54,11 @@ mod_run_ui <- function(id) {
         shiny::div(class = "d-flex gap-2",
           shiny::numericInput(ns("cb_nboot"), "Subsamples", 1000, min = 100, step = 500),
           shiny::numericInput(ns("cb_seed"), "Random seed", 123))),
+      shiny::checkboxInput(ns("cb_mga"), "Multigroup analysis and measurement invariance", FALSE),
+      shiny::conditionalPanel(sprintf("input['%s']", ns("cb_mga")),
+        shiny::selectInput(ns("cb_group"), "Grouping variable", choices = NULL),
+        shiny::selectizeInput(ns("cb_levels"), "Groups to compare", choices = NULL, multiple = TRUE),
+        shiny::helpText("Tests configural, metric, scalar and strict invariance, then compares every path between each pair of groups with the loadings held equal.")),
       shiny::selectInput(ns("cb_inter"), "Interaction terms (latent moderation)", c("Double-mean-centred product indicators" = "dblcent",
         "Residual-centred product indicators" = "rca")),
       shiny::selectInput(ns("cb_pairs"), "Product indicators from", c("All pairs of indicators" = "all", "Matched pairs" = "matched")),
@@ -194,16 +199,20 @@ mod_run_server <- function(id, state, go_results) {
         u <- unique(v[!is.na(v)]); length(u) >= 2 && length(u) <= 20 }, TRUE)]
       used <- if (is.null(state$spec)) character() else unlist(lapply(state$spec$constructs, `[[`, "indicators"))
       cand <- c(setdiff(cand, used), intersect(cand, used))
-      sel <- shiny::isolate(input$mga_group)
-      shiny::updateSelectInput(session, "mga_group", choices = cand, selected = if (isTRUE(sel %in% cand)) sel else cand[1])
+      for (id in c("mga_group", "cb_group")) {
+        sel <- shiny::isolate(input[[id]])
+        shiny::updateSelectInput(session, id, choices = cand, selected = if (isTRUE(sel %in% cand)) sel else cand[1])
+      }
     })
-    shiny::observe({
-      shiny::req(state$data, input$mga_group %in% names(state$data))
-      v <- state$data[[input$mga_group]]
+    group_levels <- function(gid, lid) shiny::observe({
+      shiny::req(state$data, input[[gid]] %in% names(state$data))
+      v <- state$data[[input[[gid]]]]
       if (!is.na(state$missing_value)) v[!is.na(v) & v == state$missing_value] <- NA
       u <- sort(unique(as.character(v[!is.na(v)])))
-      shiny::updateSelectizeInput(session, "mga_levels", choices = u, selected = u)
+      shiny::updateSelectizeInput(session, lid, choices = u, selected = u)
     })
+    group_levels("mga_group", "mga_levels")
+    group_levels("cb_group", "cb_levels")
     jobs <- list()            # job handles, newest first (plain list; `tick` signals changes)
     tick <- shiny::reactiveVal(0)
     bump <- function() tick(tick() + 1)
@@ -285,7 +294,8 @@ mod_run_server <- function(id, state, go_results) {
              se = if (isTRUE(input$cb_boot)) "bootstrap" else "standard", nboot = input$cb_nboot,
              alpha = as.numeric(input$alpha), seed = input$cb_seed,
              interaction = if (is.null(input$cb_inter)) "dblcent" else input$cb_inter,
-             pairs = if (is.null(input$cb_pairs)) "all" else input$cb_pairs),
+             pairs = if (is.null(input$cb_pairs)) "all" else input$cb_pairs,
+             group = if (isTRUE(input$cb_mga)) input$cb_group, group_levels = if (isTRUE(input$cb_mga)) input$cb_levels),
            power = if (isTRUE(input$power)) list(alpha = as.numeric(input$alpha), power = input$power_target,
                                                   pmin = if (isTRUE(is.finite(input$power_pmin))) input$power_pmin))
       # CB-SEM on its own: no PLS-SEM estimation or PLS-based analyses
