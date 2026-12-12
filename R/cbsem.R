@@ -90,6 +90,7 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
                     c("construct_1", "construct_2", est_cols)))
   r2v <- lavaan::lavInspect(fit, "r2")
   lat <- cbsem_latent(spec)
+  variances <- cbsem_variances(pe, lat, est_cols, nice, pick)
   r2 <- data.frame(construct = intersect(names(r2v), lat), r2 = unname(r2v[intersect(names(r2v), lat)]))
   fm <- lavaan::fitMeasures(fit)
   want <- c(chisq = "Chi-square", df = "Degrees of freedom", pvalue = "p (chi-square)",
@@ -125,7 +126,7 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
     data.frame(lhs = m$lhs, op = m$op, rhs = m$rhs, mi = m$mi, epc = m$epc, sepc_all = m$sepc.all)
   }, error = function(e) NULL)
   slopes <- cbsem_simple_slopes(spec, paths, fit, pi)
-  out <- structure(list(paths = paths, loadings = loadings, covariances = covs, r2 = r2, fit = fitm,
+  out <- structure(list(paths = paths, loadings = loadings, covariances = covs, variances = variances, r2 = r2, fit = fitm,
                  reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot,
                  modindices = mi, diagnostics = cbsem_diagnostics(fit, spec), syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
                  se = se, nboot = if (se == "bootstrap") nboot, n = lavaan::lavInspect(fit, "nobs"),
@@ -203,6 +204,28 @@ cbsem_rename <- function(x, safe) {
     else if (is.matrix(v) && !is.null(dimnames(v))) { dimnames(v) <- lapply(dimnames(v), function(d) if (is.null(d)) d else ren(d)); x[[k]] <- v }
   }
   x
+}
+
+# Error and disturbance variances. Indicators get a measurement error term E
+# (theta; std = 1 - indicator R2). Endogenous latent variables get a structural
+# disturbance e (zeta; std = 1 - R2); exogenous ones have a variance and no
+# error term. Fixed parameters (single-item errors fixed to 0) have no SE.
+cbsem_variances <- function(pe, lat, est_cols, nice, pick) {
+  v <- pe[pe$op == "~~" & pe$lhs == pe$rhs, ]
+  if (!nrow(v)) return(NULL)
+  endo <- unique(pe$lhs[pe$op == "~" & pe$lhs %in% lat])
+  islat <- v$lhs %in% lat
+  type <- ifelse(!islat, "Indicator error (E)", ifelse(v$lhs %in% endo, "Disturbance (e)", "Latent variance (exogenous)"))
+  term <- character(nrow(v))
+  term[!islat] <- paste0("E", seq_len(sum(!islat)))
+  dist <- islat & v$lhs %in% endo
+  term[dist] <- paste0("e", seq_len(sum(dist)))
+  d <- nice(pick(data.frame(type = type, variable = v$lhs, term = term, v[est_cols]),
+                 c("type", "variable", "term", est_cols)))
+  d$fixed <- !is.finite(d$se) | d$se == 0
+  ord <- order(match(d$type, c("Indicator error (E)", "Disturbance (e)", "Latent variance (exogenous)")))
+  d <- d[ord, ]; rownames(d) <- NULL
+  d
 }
 
 cbsem_latent <- function(spec) c(spec_names(spec), vapply(spec$hocs, `[[`, "", "name"), unname(cbsem_safe(spec)))

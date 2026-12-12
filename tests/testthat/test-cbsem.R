@@ -111,3 +111,39 @@ test_that("CB-SEM runs on its own, without PLS-SEM", {
     expect_null(state$boot); expect_null(state$predict)
   })
 })
+
+test_that("CB-SEM reports error variances (E for indicators, e for disturbances) and draws them", {
+  skip_if_not_installed("lavaan")
+  out <- pl_run_job(list(spec = models$simple, data = corp, settings = set99, engine = "native", method = "cbsem",
+                         cbsem = list(cfa = FALSE)))
+  v <- out$cbsem$variances
+  fit <- pl_cbsem(models$simple, corp, set99)$lavaan  # the job drops the lavaan object
+  r2 <- lavaan::lavInspect(fit, "r2")
+  th <- lavaan::lavInspect(fit, "est")$theta
+  ps <- lavaan::lavInspect(fit, "est")$psi
+  E <- v[v$type == "Indicator error (E)", ]
+  expect_setequal(E$variable, unlist(lapply(models$simple$constructs, `[[`, "indicators")))
+  expect_equal(E$estimate, unname(diag(th)[E$variable]), tolerance = 1e-8)
+  free <- !E$fixed
+  expect_equal(E$std[free], unname(1 - r2[E$variable[free]]), tolerance = 1e-8)
+  expect_true(E$fixed[E$variable == "cusa"])   # single-item construct: error fixed to 0
+  D <- v[v$type == "Disturbance (e)", ]
+  expect_setequal(D$variable, c("CUSA", "CUSL"))
+  expect_equal(D$estimate, unname(diag(ps)[D$variable]), tolerance = 1e-8)
+  expect_equal(D$std, unname(1 - r2[D$variable]), tolerance = 1e-8)
+  expect_equal(D$term, c("e1", "e2"))
+  X <- v[v$type == "Latent variance (exogenous)", ]
+  expect_setequal(X$variable, c("COMP", "LIKE"))
+  expect_true(all(X$term == ""))
+  tb <- pl_report_tables(out$result, cbsem = out$cbsem)
+  expect_true("CB-SEM: error variances (E, e)" %in% names(tb))
+  g <- diagram_graph(out$result$spec, out$result)
+  errs <- g$nodes[g$nodes$group == "Error", ]
+  expect_equal(nrow(errs), sum(free) + 2)
+  expect_false("err:i:cusa" %in% errs$id)
+  expect_true(all(c("err:CUSA", "err:CUSL") %in% errs$id))
+  ed <- g$edges[g$edges$from == "err:CUSL", ]
+  expect_equal(ed$to, "CUSL")
+  expect_equal(ed$label, sprintf("%.3f", D$std[D$variable == "CUSL"]))
+  expect_match(pl_diagram_svg(out$result$spec, out$result), "e2")
+})

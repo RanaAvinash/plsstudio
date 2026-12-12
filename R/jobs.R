@@ -177,7 +177,8 @@ cbsem_as_result <- function(cb, spec, settings) {
   structure(list(engine = "lavaan", cbsem_only = TRUE, converged = TRUE, iterations = NA, n = cb$n,
                  settings = settings, spec = if (cb$cfa) spec_main_effects(spec) else spec,
                  paths = paths, outer_loadings = ol, outer_weights = ol,
-                 r2 = data.frame(construct = cb$r2$construct, r2 = cb$r2$r2, r2_adj = rep(NA_real_, nrow(cb$r2)))),
+                 r2 = data.frame(construct = cb$r2$construct, r2 = cb$r2$r2, r2_adj = rep(NA_real_, nrow(cb$r2))),
+                 error_terms = cb$variances),
             class = "pl_result")
 }
 
