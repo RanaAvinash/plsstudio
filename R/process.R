@@ -1,43 +1,46 @@
 #' PROCESS models by number (Hayes)
 #'
-#' The models of Hayes' PROCESS macro that `pl_process_model()` estimates,
-#' with the links each moderator acts on. `xm`, `my` and `xy` give the
-#' moderators of X -> M, M -> Y and X -> Y: "W", "W+Z" (two moderators,
-#' each in a two-way interaction) or "W*Z" (a three-way interaction with
-#' all lower-order terms). `mediators` is "none", "parallel" (any number)
-#' or "serial" (2 to 6).
+#' The models of Hayes' PROCESS macro that `pl_process_model()` estimates:
+#' models 1 to 76. `in_process5` is FALSE for the models Hayes retired
+#' (23-27 and 30-57 in PROCESS 3, which need a third and fourth moderator V
+#' and Q, and 74 in PROCESS 4); they are estimated from his original
+#' templates. `mediators` is "none", "parallel" (1 to 10) or "serial"
+#' (model 6, 2 to 6); `moderators` lists the moderators the model needs.
 pl_process_models <- function() {
-  m <- function(model, mediators, xm = "", my = "", xy = "", label)
-    data.frame(model = model, mediators = mediators, xm = xm, my = my, xy = xy, description = label, stringsAsFactors = FALSE)
-  rbind(
-    m(1, "none", xy = "W", label = "Moderation: W moderates X -> Y"),
-    m(2, "none", xy = "W+Z", label = "Additive moderation: W and Z moderate X -> Y"),
-    m(3, "none", xy = "W*Z", label = "Moderated moderation: three-way X x W x Z"),
-    m(4, "parallel", label = "Simple or parallel mediation"),
-    m(5, "parallel", xy = "W", label = "Mediation with W moderating the direct effect"),
-    m(6, "serial", label = "Serial mediation"),
-    m(7, "parallel", xm = "W", label = "Moderated mediation: W moderates X -> M (first stage)"),
-    m(8, "parallel", xm = "W", xy = "W", label = "W moderates X -> M and the direct effect"),
-    m(9, "parallel", xm = "W+Z", label = "W and Z moderate X -> M"),
-    m(10, "parallel", xm = "W+Z", xy = "W+Z", label = "W and Z moderate X -> M and the direct effect"),
-    m(11, "parallel", xm = "W*Z", label = "Moderated moderated mediation: X x W x Z on X -> M"),
-    m(12, "parallel", xm = "W*Z", xy = "W*Z", label = "X x W x Z on X -> M and the direct effect"),
-    m(14, "parallel", my = "W", label = "Moderated mediation: W moderates M -> Y (second stage)"),
-    m(15, "parallel", my = "W", xy = "W", label = "W moderates M -> Y and the direct effect"),
-    m(16, "parallel", my = "W+Z", label = "W and Z moderate M -> Y"),
-    m(17, "parallel", my = "W+Z", xy = "W+Z", label = "W and Z moderate M -> Y and the direct effect"),
-    m(18, "parallel", my = "W*Z", label = "M x W x Z on M -> Y"),
-    m(19, "parallel", my = "W*Z", xy = "W*Z", label = "M x W x Z on M -> Y and X x W x Z on the direct effect"),
-    m(21, "parallel", xm = "W", my = "Z", label = "W moderates X -> M, Z moderates M -> Y"),
-    m(58, "parallel", xm = "W", my = "W", label = "W moderates X -> M and M -> Y"),
-    m(59, "parallel", xm = "W", my = "W", xy = "W", label = "W moderates X -> M, M -> Y and the direct effect"))
+  ids <- as.integer(names(proc_templates))
+  do.call(rbind, lapply(ids, function(k) {
+    tp <- proc_templates[[as.character(k)]]
+    data.frame(model = k, mediators = if (!length(tp$m)) "none" else if (k == 6) "serial" else "parallel",
+               moderators = paste(proc_mod_letters(tp), collapse = ", "), description = proc_describe(k, tp),
+               in_process5 = !k %in% c(23:27, 30:57, 74), stringsAsFactors = FALSE)
+  }))
 }
 
-# moderator code -> list(vars, three)
-proc_mod <- function(code) {
-  if (!nzchar(code)) return(list(vars = character(), three = FALSE))
-  if (code == "W*Z") return(list(vars = c("W", "Z"), three = TRUE))
-  list(vars = strsplit(code, "+", fixed = TRUE)[[1]], three = FALSE)
+proc_mod_letters <- function(tp) intersect(c("W", "Z", "V", "Q"), unique(unlist(strsplit(c(tp$m, tp$y), "*", fixed = TRUE))))
+
+# which variables moderate the effect of `focal` among `terms`
+proc_mods_on <- function(terms, focal) {
+  pr <- strsplit(terms[grepl("*", terms, fixed = TRUE)], "*", fixed = TRUE)
+  pr <- Filter(function(p) focal %in% p, pr)
+  if (!length(pr)) return("")
+  others <- lapply(pr, setdiff, focal)
+  hi <- others[lengths(others) >= 2]
+  lo <- unique(unlist(others[lengths(others) == 1]))
+  lo <- setdiff(lo, unlist(hi))
+  paste(c(vapply(hi, paste, "", collapse = " x "), lo), collapse = " and ")
+}
+
+proc_describe <- function(k, tp) {
+  if (k == 74) return("Mediation with X moderating M -> Y (X x M interaction)")
+  med <- length(tp$m) > 0
+  xy <- proc_mods_on(tp$y, "X")
+  if (!med) return(if (grepl(" x ", xy)) sprintf("Moderated moderation: X x %s on X -> Y", xy) else sprintf("Moderation: %s moderates X -> Y", xy))
+  xm <- proc_mods_on(tp$m, "X"); my <- proc_mods_on(tp$y, "M")
+  pieces <- c(if (nzchar(xm)) sprintf("%s on X -> M", xm), if (nzchar(my)) sprintf("%s on M -> Y", my), if (nzchar(xy)) sprintf("%s on X -> Y", xy))
+  base <- if (k == 6) "Serial mediation" else if (k == 4) "Simple or parallel mediation" else "Mediation"
+  if (!length(pieces)) return(base)
+  if (!nzchar(xm) && !nzchar(my)) return(sprintf("%s with %s", base, pieces))
+  sprintf("Moderated mediation: %s", paste(pieces, collapse = "; "))
 }
 
 # OLS with classic or HC0-HC4 covariance matrix
@@ -63,280 +66,423 @@ proc_ols <- function(y, X, se_type) {
   list(b = b, V = V, e = e, n = n, k = k, df = n - k, r2 = r2, mse = sum(e^2) / (n - k), X = Xi)
 }
 
+# codes of a multicategorical variable (PROCESS mcx/mcw = 1 to 4)
+proc_codes <- function(lv, coding, letter) {
+  k <- length(lv)
+  C <- matrix(0, k, k - 1)
+  for (j in seq_len(k - 1)) for (c in seq_len(k)) C[c, j] <- switch(coding,
+    indicator = as.numeric(c == j + 1),
+    sequential = as.numeric(c > j),
+    helmert = if (c < j) 0 else if (c == j) -(k - j) / (k - j + 1) else 1 / (k - j + 1),
+    effect = if (c == 1) -1 else as.numeric(c == j + 1))
+  dimnames(C) <- list(as.character(lv), paste0(letter, seq_len(k - 1)))
+  C
+}
+
+# polynomials in the symbols: a list of terms list(c = coefficient names, m = symbols)
+proc_pmul <- function(p1, p2) {
+  out <- vector("list", length(p1) * length(p2)); i <- 0
+  for (a in p1) for (b in p2) { i <- i + 1; out[[i]] <- list(c = c(a$c, b$c), m = sort(c(a$m, b$m))) }
+  out
+}
+proc_peval <- function(poly, vals, Bm) {
+  out <- numeric(nrow(Bm))
+  for (e in poly) {
+    v <- if (length(e$m)) prod(vals[e$m]) else 1
+    if (is.na(v)) stop("internal: no value for ", paste(e$m, collapse = ", "))
+    if (v == 0) next
+    cp <- Bm[, e$c[1]]
+    for (cc in e$c[-1]) cp <- cp * Bm[, cc]
+    out <- out + cp * v
+  }
+  out
+}
+proc_pderiv <- function(poly, s) {
+  out <- list()
+  for (e in poly) { i <- match(s, e$m); if (!is.na(i)) out[[length(out) + 1]] <- list(c = e$c, m = e$m[-i]) }
+  out
+}
+
 #' Conditional process analysis by PROCESS model number (Hayes)
 #'
-#' Estimates a numbered PROCESS model on observed variables by OLS, as
-#' Hayes' PROCESS macro does: one regression per mediator and one for Y,
-#' with the products the model implies and the covariates. Reports, for
-#' each equation, the coefficients with classic or HC0-HC4 standard errors,
-#' the model summary (R, R2, MSE, F) and tests of the highest-order
-#' interactions (R2 change); the conditional effects of each moderated
-#' link at the moderator values (16th, 50th and 84th percentiles, mean and
-#' +/- 1 SD, or values given; the two values of a dichotomous moderator)
-#' with the Johnson-Neyman regions of significance for links with one
-#' moderator; the (conditional) direct effect; the (conditional) indirect
-#' effects through each mediator (and each serial chain), the total
-#' indirect effect, pairwise contrasts and standardised indirect effects for
-#' unmoderated models, and the index of moderated mediation (partial
-#' indices for two additive moderators, the index of moderated moderated
-#' mediation for three-way models), all with percentile or bias-corrected
-#' bootstrap confidence intervals; the total effect of X (models 4 and 6);
-#' and the values to plot each interaction.
+#' Estimates a numbered PROCESS model (1 to 76) on observed variables by
+#' OLS, as Hayes' PROCESS macro does: one regression per mediator and one
+#' for Y, with the products the model's template implies and the
+#' covariates. Reports, for each equation, the coefficients with classic or
+#' HC0-HC4 standard errors, the model summary (R, R2, MSE, F) and tests of
+#' the highest-order interactions (R2 change and F, jointly when a
+#' predictor has more than one, "BOTH"); conditional effects of each
+#' moderated predictor at the moderator values (16th, 50th and 84th
+#' percentiles, mean and +/- 1 SD, or values given; both values of a
+#' dichotomous moderator; every category of a multicategorical W), tests of
+#' conditional two-way interactions at values of the third variable, and
+#' Johnson-Neyman regions for one continuous moderator; the (conditional)
+#' direct effect; the (conditional) indirect effects through each mediator
+#' and serial chain, the total indirect effect, pairwise contrasts and
+#' standardised indirect effects for unmoderated models, pairwise contrasts
+#' between conditional indirect effects, and the index of moderated
+#' mediation (partial indices for additive moderators, the index of
+#' moderated moderated mediation and conditional indices when two
+#' moderators interact), all with percentile or bias-corrected bootstrap
+#' intervals; the total effect of X; and the values to plot each
+#' interaction.
+#'
+#' A multicategorical X (`mcx`) or W (`mcw`) is coded into k - 1 variables
+#' X1, X2, ... (or W1, W2, ...) with indicator, sequential, Helmert or
+#' effect coding (PROCESS codes 1 to 4). Effects of X are then relative
+#' effects, one per code, with omnibus tests and estimated conditional
+#' means; a multicategorical W is probed at each of its categories.
 #'
 #' @param data a data frame with the variables (names in `x`, `y`, `m`,
-#'   `w`, `z`, `cov`).
+#'   `w`, `z`, `v`, `q`, `cov`).
 #' @param center "none", "all" (mean-centre the variables that form
 #'   products, PROCESS `center = 1`) or "continuous" (only the continuous
 #'   ones, `center = 2`).
 #' @param cov_in covariates in every equation ("all"), only the mediator
 #'   equations ("m") or only the Y equation ("y").
-pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, cov = NULL,
+#' @param mcx,mcw "none", "indicator", "sequential", "helmert" or "effect".
+#' @return a `pl_process_model`; `boot` holds the bootstrap coefficient
+#'   draws that `pl_process_plot()` uses.
+pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v = NULL, q = NULL, cov = NULL,
                              cov_in = c("all", "m", "y"), center = c("none", "all", "continuous"),
                              probe = c("percentiles", "sd", "values"), w_values = NULL, z_values = NULL,
+                             v_values = NULL, q_values = NULL,
+                             mcx = c("none", "indicator", "sequential", "helmert", "effect"),
+                             mcw = c("none", "indicator", "sequential", "helmert", "effect"),
                              se_type = c("classic", "HC0", "HC1", "HC2", "HC3", "HC4"),
                              nboot = 5000L, boot_ci = c("percentile", "bc"), alpha = 0.05, seed = 123L,
                              jn = TRUE, contrast = TRUE, total = TRUE, missing_value = NA, progress = NULL) {
   cov_in <- match.arg(cov_in); center <- match.arg(center); probe <- match.arg(probe)
-  se_type <- match.arg(se_type); boot_ci <- match.arg(boot_ci)
-  mt <- pl_process_models()
-  if (!model %in% mt$model) stop("PROCESS model ", model, " is not available. Available: ", paste(mt$model, collapse = ", "), ".")
-  def <- mt[mt$model == model, ]
-  mods <- list(xm = proc_mod(def$xm), my = proc_mod(def$my), xy = proc_mod(def$xy))
-  need <- unique(unlist(lapply(mods, `[[`, "vars")))
+  se_type <- match.arg(se_type); boot_ci <- match.arg(boot_ci); mcx <- match.arg(mcx); mcw <- match.arg(mcw)
+  model <- as.integer(model)
+  tp <- proc_templates[[as.character(model)]]
+  if (is.null(tp)) stop("PROCESS model ", model, " is not available. Available: 1 to 76.")
+  mt <- pl_process_models(); def <- mt[mt$model == model, ]
+  need <- proc_mod_letters(tp)
   if (def$mediators == "none" && length(m)) stop("Model ", model, " has no mediators.")
   if (def$mediators != "none" && !length(m)) stop("Model ", model, " needs at least one mediator.")
   if (def$mediators == "serial" && !length(m) %in% 2:6) stop("Model 6 needs 2 to 6 mediators.")
   if (def$mediators == "parallel" && length(m) > 10) stop("At most 10 mediators.")
-  if ("W" %in% need && !length(w)) stop("Model ", model, " needs a moderator W.")
-  if ("Z" %in% need && !length(z)) stop("Model ", model, " needs a moderator Z.")
-  if (!"W" %in% need) w <- NULL
-  if (!"Z" %in% need) z <- NULL
-  roles <- c(X = x, Y = y, stats::setNames(m, if (length(m)) paste0("M", seq_along(m))), W = w, Z = z,
+  given <- list(W = w, Z = z, V = v, Q = q)
+  nm_long <- c(W = "a moderator W", Z = "a second moderator Z", V = "a third moderator V", Q = "a fourth moderator Q")
+  for (L in need) if (!length(given[[L]])) stop("Model ", model, " needs ", nm_long[[L]], ".")
+  for (L in setdiff(names(given), need)) given[[L]] <- NULL
+  if (mcw != "none" && !"W" %in% need) stop("Model ", model, " has no moderator W to treat as multicategorical.")
+  if (mcx != "none" && model == 74) stop("Model 74 uses X as a moderator, so X cannot be multicategorical.")
+  pvals <- list(W = w_values, Z = z_values, V = v_values, Q = q_values)
+  roles <- c(X = x, Y = y, stats::setNames(m, if (length(m)) paste0("M", seq_along(m))), unlist(given),
              stats::setNames(cov, if (length(cov)) paste0("C", seq_along(cov))))
   if (anyDuplicated(roles)) stop("Each variable can have only one role: ", paste(unique(roles[duplicated(roles)]), collapse = ", "))
   miss <- setdiff(roles, names(data))
   if (length(miss)) stop("Not in the data: ", paste(miss, collapse = ", "))
   D <- as.data.frame(data)[unname(roles)]
-  for (j in seq_along(D)) {
-    if (!is.numeric(D[[j]])) stop(names(D)[j], " is not numeric.")
-    if (!is.na(missing_value)) D[[j]][!is.na(D[[j]]) & D[[j]] == missing_value] <- NA
-  }
   names(D) <- names(roles)
+  mc_vars <- c(if (mcx != "none") "X", if (mcw != "none") "W")
+  for (j in names(D)) {
+    if (!is.na(missing_value)) D[[j]][!is.na(D[[j]]) & D[[j]] == missing_value] <- NA
+    if (!is.numeric(D[[j]]) && !j %in% mc_vars) stop(roles[[j]], " is not numeric.")
+  }
   n_all <- nrow(D)
   D <- D[stats::complete.cases(D), , drop = FALSE]; rownames(D) <- NULL
   if (nrow(D) < 10) stop("Too few complete cases (", nrow(D), ").")
   Ms <- if (length(m)) paste0("M", seq_along(m)) else character()
   Cs <- if (length(cov)) paste0("C", seq_along(cov)) else character()
   dich <- function(v) length(unique(v)) == 2
-  # variables that form products
-  prodvars <- unique(c(need, if (length(mods$xm$vars) || length(mods$xy$vars)) "X", if (length(mods$my$vars)) Ms))
-  centered <- character()
-  if (center != "none") for (v in prodvars)
-    if (center == "all" || !dich(D[[v]])) { D[[v]] <- D[[v]] - mean(D[[v]]); centered <- c(centered, v) }
+  # multicategorical X and W
+  codes <- list()
+  for (L in mc_vars) {
+    lv <- sort(unique(D[[L]]))
+    if (length(lv) < 2 || length(lv) > 10) stop(roles[[L]], " must have 2 to 10 categories to be multicategorical (it has ", length(lv), ").")
+    C <- proc_codes(lv, if (L == "X") mcx else mcw, L)
+    codes[[L]] <- C
+    idx <- match(as.character(D[[L]]), rownames(C))
+    for (j in colnames(C)) D[[j]] <- C[idx, j]
+  }
+  xs <- if ("X" %in% mc_vars) colnames(codes$X) else "X"
+  ws <- if ("W" %in% mc_vars) colnames(codes$W) else if ("W" %in% need) "W" else character()
+  symvar <- function(s) ifelse(s %in% xs, "X", ifelse(s %in% ws, "W", s))
   realname <- function(v) vapply(v, function(s) {
     tk <- strsplit(s, ":", fixed = TRUE)[[1]]
-    paste(ifelse(tk %in% names(roles), roles[tk], tk), collapse = " x ")
+    paste(vapply(tk, function(t) if (t %in% names(roles)) roles[[t]] else t, ""), collapse = " x ")
   }, "", USE.NAMES = FALSE)
-  # terms of a link a -> b moderated by mod
-  link_terms <- function(a, mod) {
-    if (!length(mod$vars)) return(a)
-    if (mod$three) return(c(a, paste0(a, ":W"), paste0(a, ":Z"), paste0(a, ":W:Z")))
-    c(a, paste0(a, ":", mod$vars))
+  # ---- equations from the template
+  rank_tok <- function(t) match(sub("^M[0-9]+$", "M", t), c("X", "M", "W", "Z", "V", "Q"))
+  tmpl_label <- function(tk) {
+    tk <- tk[order(rank_tok(tk), tk)]
+    if (length(Ms) == 1) tk[tk == "M1"] <- "M"
+    paste(tk, collapse = "*")
   }
-  mod_terms <- function(mod) if (mod$three) c("W", "Z", "W:Z") else mod$vars
-  # equations: outcome -> ordered terms
+  exp_term <- function(t, Mi) {
+    tk <- strsplit(t, "*", fixed = TRUE)[[1]]
+    tk <- ifelse(tk == "M", Mi, tk)
+    L <- lapply(tk, function(a) switch(a, X = xs, W = ws, a))
+    G <- expand.grid(L, stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
+    data.frame(term = apply(as.matrix(G), 1, paste, collapse = ":"), tmpl = tmpl_label(tk), order = length(tk), stringsAsFactors = FALSE)
+  }
+  build <- function(tt, Mi_all, extra_main = character()) {
+    rows <- list()
+    for (t in tt) {
+      if (grepl("(^|\\*)M(\\*|$)", t)) for (Mi in Mi_all) rows[[length(rows) + 1]] <- exp_term(t, Mi)
+      else rows[[length(rows) + 1]] <- exp_term(t, NA)
+    }
+    d <- do.call(rbind, rows)
+    if (length(extra_main)) d <- rbind(d, data.frame(term = extra_main, tmpl = extra_main, order = 1, stringsAsFactors = FALSE))
+    d <- d[order(d$order > 1), , drop = FALSE]
+    d[!duplicated(d$term), , drop = FALSE]
+  }
+  addcov <- function(d, yes) if (yes && length(Cs)) rbind(d, data.frame(term = Cs, tmpl = Cs, order = 1, stringsAsFactors = FALSE)) else d
   eqs <- list()
   for (i in seq_along(Ms)) {
-    pre <- if (def$mediators == "serial" && i > 1) Ms[seq_len(i - 1)] else character()
-    tt <- c(link_terms("X", mods$xm), pre, mod_terms(mods$xm))
-    eqs[[Ms[i]]] <- unique(c(tt[!grepl(":", tt)], tt[grepl(":", tt)], if (cov_in != "y") Cs))
+    prev <- if (def$mediators == "serial" && i > 1) Ms[seq_len(i - 1)] else character()
+    eqs[[Ms[i]]] <- addcov(build(tp$m, NA, prev), cov_in != "y")
   }
-  ty <- c(link_terms("X", mods$xy), unlist(lapply(Ms, function(mi) link_terms(mi, mods$my))),
-          mod_terms(mods$xy), mod_terms(mods$my))
-  eqs[["Y"]] <- unique(c(ty[!grepl(":", ty)], ty[grepl(":", ty)], if (cov_in != "m" || !length(Ms)) Cs))
-  term_value <- function(Dd, t) { p <- strsplit(t, ":", fixed = TRUE)[[1]]; v <- Dd[[p[1]]]; for (q in p[-1]) v <- v * Dd[[q]]; v }
-  design <- function(Dd, terms) { M <- vapply(terms, function(t) term_value(Dd, t), numeric(nrow(Dd))); matrix(M, nrow(Dd), dimnames = list(NULL, terms)) }
-  fit_all <- function(Dd) lapply(stats::setNames(names(eqs), names(eqs)), function(o) {
-    yv <- Dd[[o]]; attr(yv, "name") <- realname(o); proc_ols(yv, design(Dd, eqs[[o]]), se_type) })
-  fits <- fit_all(D)
-  # links and their effect: theta = b_a + sum b_{a:v} v (+ b_{a:W:Z} W Z)
-  links <- list()
-  for (mi in Ms) {
-    links[[paste0("X>", mi)]] <- list(from = "X", to = mi, mod = mods$xm)
-    if (def$mediators == "serial") for (mj in Ms[seq_len(match(mi, Ms) - 1)])
-      links[[paste0(mj, ">", mi)]] <- list(from = mj, to = mi, mod = proc_mod(""))
-    links[[paste0(mi, ">Y")]] <- list(from = mi, to = "Y", mod = mods$my)
+  eqs[["Y"]] <- addcov(build(tp$y, Ms), cov_in != "m" || !length(Ms))
+  syms_of <- function(t) strsplit(t, ":", fixed = TRUE)[[1]]
+  # ---- centring of the variables that form products (not the codes of a multicategorical variable)
+  prodsyms <- unique(unlist(lapply(eqs, function(e) unlist(lapply(e$term[e$order > 1], syms_of)))))
+  prodsyms <- setdiff(prodsyms, unlist(lapply(codes, colnames)))
+  centered <- character()
+  if (center != "none") for (s in prodsyms)
+    if (center == "all" || !dich(D[[s]])) { D[[s]] <- D[[s]] - mean(D[[s]]); centered <- c(centered, s) }
+  term_value <- function(Dd, t) { p <- syms_of(t); v <- Dd[[p[1]]]; for (k in p[-1]) v <- v * Dd[[k]]; v }
+  design <- function(Dd, terms) {
+    M <- vapply(terms, function(t) term_value(Dd, t), numeric(nrow(Dd)))
+    matrix(M, nrow(Dd), dimnames = list(NULL, terms))
   }
-  links[["X>Y"]] <- list(from = "X", to = "Y", mod = mods$xy)
-  grad <- function(l, wv) {
-    tt <- link_terms(l$from, l$mod)
-    g <- stats::setNames(rep(1, length(tt)), tt)
-    for (t in tt[-1]) { p <- strsplit(t, ":", fixed = TRUE)[[1]][-1]; g[[t]] <- prod(unlist(wv[p])) }
-    g
-  }
-  theta <- function(B, l, wv) { g <- grad(l, wv); sum(B[[l$to]][names(g)] * g) }
-  # moderator probe values
-  pv <- function(v, given) {
-    x <- D[[v]]
-    if (dich(x)) return(sort(unique(x)))
-    if (probe == "values") { if (!length(given)) stop("Give the values to probe ", realname(v), "."); return(as.numeric(given)) }
-    if (probe == "sd") c(mean(x) - stats::sd(x), mean(x), mean(x) + stats::sd(x))
-    else unname(stats::quantile(x, c(0.16, 0.5, 0.84), type = 6))
-  }
-  probes <- list(W = if (length(w)) pv("W", w_values), Z = if (length(z)) pv("Z", z_values))
-  grid_for <- function(vars) {
-    if (!length(vars)) return(data.frame(row.names = 1))
-    expand.grid(probes[vars], KEEP.OUT.ATTRS = FALSE)
-  }
+  outs <- names(eqs)
+  fits <- lapply(stats::setNames(outs, outs), function(o) {
+    yv <- D[[o]]; attr(yv, "name") <- realname(o); proc_ols(yv, design(D, eqs[[o]]$term), se_type) })
+  cn <- function(o, t) paste0(o, "|", t)
+  b0 <- unlist(lapply(outs, function(o) stats::setNames(fits[[o]]$b, cn(o, names(fits[[o]]$b)))))
+  B0 <- matrix(b0, 1, dimnames = list(NULL, names(b0)))
   crit <- function(df) stats::qt(1 - alpha / 2, df)
-  # ---- equations, model summaries, interaction tests
-  eq_tab <- do.call(rbind, lapply(names(fits), function(o) {
+  num_sym <- setdiff(names(D), mc_vars)
+  means <- colMeans(D[num_sym])
+  # ---- probe levels of each moderating variable: list(vals = symbol values, label)
+  lev_cache <- list()
+  levels_of <- function(v) {
+    if (!is.null(lev_cache[[v]])) return(lev_cache[[v]])
+    out <- if (v %in% mc_vars) {
+      C <- codes[[v]]; lapply(seq_len(nrow(C)), function(i) list(vals = C[i, ], label = rownames(C)[i]))
+    } else {
+      xv <- D[[v]]
+      pv <- if (dich(xv)) sort(unique(xv))
+        else if (probe == "values" && v %in% names(pvals)) {
+          if (!length(pvals[[v]])) stop("Give the values to probe ", realname(v), ".")
+          as.numeric(pvals[[v]])
+        } else if (probe == "sd") c(mean(xv) - stats::sd(xv), mean(xv), mean(xv) + stats::sd(xv))
+        else unname(stats::quantile(xv, c(0.16, 0.5, 0.84), type = 6))
+      lapply(pv, function(p) list(vals = stats::setNames(p, v), label = p))
+    }
+    lev_cache[[v]] <<- out
+    out
+  }
+  var_order <- function(vs) vs[order(match(sub("^M[0-9]+$", "M", vs), c("W", "Z", "V", "Q", "X", "M")), vs)]
+  grid_rows <- function(vars) {
+    if (!length(vars)) return(list(list(vals = numeric(), lab = list())))
+    vars <- var_order(vars)
+    idx <- expand.grid(rev(lapply(vars, function(v) seq_along(levels_of(v)))), KEEP.OUT.ATTRS = FALSE)
+    idx <- idx[, rev(seq_along(vars)), drop = FALSE]
+    lapply(seq_len(nrow(idx)), function(r) {
+      lv <- lapply(seq_along(vars), function(j) levels_of(vars[j])[[idx[r, j]]])
+      list(vals = unlist(lapply(lv, `[[`, "vals")), lab = stats::setNames(lapply(lv, `[[`, "label"), vars))
+    })
+  }
+  fmt_lab <- function(lab) if (!length(lab)) "" else paste(vapply(names(lab), function(v) {
+    l <- lab[[v]]; sprintf("%s = %s", realname(v), if (is.numeric(l)) sprintf("%.3f", l) else as.character(l)) }, ""), collapse = ", ")
+  # ---- links: effect of focal symbol a in equation o, as a polynomial
+  link_poly <- function(o, a) {
+    e <- eqs[[o]]; out <- list()
+    for (t in e$term) { s <- syms_of(t); if (a %in% s) out[[length(out) + 1]] <- list(c = cn(o, t), m = sort(setdiff(s, a))) }
+    out
+  }
+  poly_vars <- function(p) unique(symvar(unlist(lapply(p, `[[`, "m"))))
+  focal_vars <- function(o) {
+    mains <- eqs[[o]]$term[eqs[[o]]$order == 1]
+    c(if (any(xs %in% mains)) "X", intersect(Ms, setdiff(mains, o)))
+  }
+  sym_of_var <- function(v) if (v == "X") xs else v
+  uncn <- function(o, k) sub(paste0("^", o, "\\|"), "", k)
+  # ---- model summaries and coefficient tables
+  eq_tab <- do.call(rbind, lapply(outs, function(o) {
     f <- fits[[o]]; se <- sqrt(diag(f$V)); tv <- f$b / se
     data.frame(outcome = realname(o), term = realname(names(f$b)), coef = unname(f$b), se = unname(se), t = unname(tv),
                p = unname(2 * stats::pt(-abs(tv), f$df)), LLCI = unname(f$b - crit(f$df) * se),
                ULCI = unname(f$b + crit(f$df) * se), row.names = NULL, stringsAsFactors = FALSE)
   }))
-  wald_F <- function(f, terms) {
-    b <- f$b[terms]; V <- f$V[terms, terms, drop = FALSE]
-    as.numeric(t(b) %*% solve(V, b)) / length(terms)
+  wald_F <- function(b, V) as.numeric(t(b) %*% solve(V, b)) / length(b)
+  wald_terms <- function(f, terms) wald_F(f$b[terms], f$V[terms, terms, drop = FALSE])
+  r2_without <- function(o, drop) {
+    keep <- setdiff(eqs[[o]]$term, drop)
+    if (length(keep)) proc_ols(D[[o]], design(D, keep), "classic")$r2 else 0
   }
-  summ <- do.call(rbind, lapply(names(fits), function(o) {
-    f <- fits[[o]]; tt <- names(f$b)[-1]; Fv <- wald_F(f, tt)
+  summ <- do.call(rbind, lapply(outs, function(o) {
+    f <- fits[[o]]; tt <- names(f$b)[-1]; Fv <- wald_terms(f, tt)
     data.frame(outcome = realname(o), R = sqrt(f$r2), R2 = f$r2, MSE = f$mse, F = Fv, df1 = length(tt), df2 = f$df,
                p = stats::pf(Fv, length(tt), f$df, lower.tail = FALSE), n = f$n, stringsAsFactors = FALSE)
   }))
+  # tests of the highest-order interactions, grouped by template term; jointly per focal predictor (BOTH)
   itests <- list()
-  for (o in names(fits)) {
-    f <- fits[[o]]; tt <- names(f$b)
-    hi <- tt[grepl(":", tt)]
-    if (any(grepl(":W:Z", hi))) hi <- hi[grepl(":W:Z", hi)]
-    sets <- c(as.list(hi), if (length(hi) > 1) list(hi))
-    for (s in sets) {
-      keep <- setdiff(tt[-1], s)
-      r2r <- if (length(keep)) proc_ols(D[[o]], design(D, keep), "classic")$r2 else 0
-      Fv <- wald_F(f, s)
-      itests[[length(itests) + 1]] <- data.frame(outcome = realname(o), term = if (length(s) > 1) "All interactions" else realname(s),
-        R2_change = f$r2 - r2r, F = Fv, df1 = length(s), df2 = f$df, p = stats::pf(Fv, length(s), f$df, lower.tail = FALSE),
-        stringsAsFactors = FALSE)
+  test_row <- function(o, label, terms) {
+    f <- fits[[o]]; Fv <- wald_terms(f, terms)
+    data.frame(outcome = realname(o), term = label, R2_change = f$r2 - r2_without(o, terms), F = Fv, df1 = length(terms),
+               df2 = f$df, p = stats::pf(Fv, length(terms), f$df, lower.tail = FALSE), stringsAsFactors = FALSE)
+  }
+  for (o in outs) {
+    e <- eqs[[o]]; pe <- e[e$order > 1, , drop = FALSE]
+    if (!nrow(pe)) next
+    tl <- unique(pe$tmpl)
+    toks <- lapply(stats::setNames(tl, tl), function(s) strsplit(s, "*", fixed = TRUE)[[1]])
+    hi <- tl[vapply(tl, function(s) !any(vapply(setdiff(tl, s), function(u) all(toks[[s]] %in% toks[[u]]) && length(toks[[u]]) > length(toks[[s]]), TRUE)), TRUE)]
+    focal <- vapply(hi, function(s) toks[[s]][1], "")
+    for (fv in unique(focal)) {
+      hs <- hi[focal == fv]
+      for (s in hs) itests[[length(itests) + 1]] <- test_row(o, s, pe$term[pe$tmpl == s])
+      if (length(hs) > 1) itests[[length(itests) + 1]] <- test_row(o, if (model <= 3) "BOTH" else sprintf("BOTH(%s)", fv), pe$term[pe$tmpl %in% hs])
     }
   }
-  itests <- if (length(itests)) do.call(rbind, itests)
-  # ---- conditional effects of focal predictors, Johnson-Neyman, plot data
-  B0 <- lapply(fits, `[[`, "b")
-  cond <- list(); jn_tab <- list(); jn_pts <- list(); plots <- list()
-  for (ln in names(links)) {
-    l <- links[[ln]]; if (!length(l$mod$vars)) next
-    f <- fits[[l$to]]; G <- grid_for(l$mod$vars)
-    for (g in seq_len(nrow(G))) {
-      wv <- as.list(G[g, , drop = FALSE]); gr <- grad(l, wv)
-      est <- sum(f$b[names(gr)] * gr); se <- sqrt(as.numeric(t(gr) %*% f$V[names(gr), names(gr)] %*% gr))
-      cond[[length(cond) + 1]] <- data.frame(effect_of = realname(l$from), on = realname(l$to),
-        moderators = paste(sprintf("%s = %.3f", realname(names(wv)), unlist(wv)), collapse = ", "),
-        effect = est, se = se, t = est / se, p = 2 * stats::pt(-abs(est / se), f$df),
-        LLCI = est - crit(f$df) * se, ULCI = est + crit(f$df) * se, stringsAsFactors = FALSE)
+  bind <- function(x) if (length(x)) { d <- do.call(rbind, x); rownames(d) <- NULL; d }
+  itests <- bind(itests)
+  # ---- conditional effects of each moderated predictor, equality tests, conditional means, J-N, plot data
+  cond <- list(); cint <- list(); eqtest <- list(); cmeans <- list(); jn_tab <- list(); jn_pts <- list(); plots <- list()
+  jn_info <- list(); links_mod <- list()
+  predict_at <- function(o, vals) {
+    f <- fits[[o]]; base <- means; base[names(vals)] <- vals
+    f$b[[1]] + sum(vapply(names(f$b)[-1], function(t) f$b[[t]] * prod(base[syms_of(t)]), 0))
+  }
+  for (o in outs) for (fv in focal_vars(o)) {
+    fsyms <- sym_of_var(fv); f <- fits[[o]]
+    polys <- lapply(stats::setNames(fsyms, fsyms), function(a) link_poly(o, a))
+    mvars <- unique(unlist(lapply(polys, poly_vars)))
+    if (!length(mvars)) next
+    G <- grid_rows(mvars)
+    links_mod[[length(links_mod) + 1]] <- list(o = o, focal = fv, outcome_name = realname(o), focal_name = realname(fv), vars = var_order(mvars))
+    grad_at <- function(p, vals) {
+      g <- stats::setNames(numeric(length(f$b)), names(f$b))
+      for (e in p) { k <- uncn(o, e$c); g[[k]] <- g[[k]] + (if (length(e$m)) prod(vals[e$m]) else 1) }
+      g
     }
-    # Johnson-Neyman: one continuous moderator
-    if (jn && length(l$mod$vars) == 1 && !l$mod$three && !dich(D[[l$mod$vars]])) {
-      mv <- l$mod$vars; a <- l$from; ia <- paste0(a, ":", mv)
-      b1 <- f$b[[a]]; b3 <- f$b[[ia]]; v11 <- f$V[a, a]; v33 <- f$V[ia, ia]; v13 <- f$V[a, ia]; tc <- crit(f$df)
-      A <- b3^2 - tc^2 * v33; Bq <- 2 * (b1 * b3 - tc^2 * v13); Cq <- b1^2 - tc^2 * v11
-      disc <- Bq^2 - 4 * A * Cq
+    # conditional two-way interaction at values of the third variable (three-way terms with this focal)
+    tri <- unique(eqs[[o]]$tmpl[eqs[[o]]$order == 3])
+    for (s in tri) {
+      tk <- strsplit(s, "*", fixed = TRUE)[[1]]
+      if (tk[1] != (if (length(Ms) == 1 && fv == "M1") "M" else fv) || length(fsyms) > 1) next
+      A <- tk[2]; Bv <- tk[3]; asy <- if (A == "W") ws else A
+      for (gb in grid_rows(Bv)) {
+        gl <- lapply(asy, function(aj) {
+          g <- stats::setNames(numeric(length(f$b)), names(f$b))
+          for (e in polys[[fsyms]]) if (aj %in% e$m) { rest <- setdiff(e$m, aj); g[[uncn(o, e$c)]] <- if (length(rest)) prod(gb$vals[rest]) else 1 }
+          g })
+        Gm <- do.call(rbind, gl); th <- as.numeric(Gm %*% f$b); Vt <- Gm %*% f$V %*% t(Gm)
+        Fv <- wald_F(th, Vt)
+        cint[[length(cint) + 1]] <- data.frame(outcome = realname(o), interaction = paste(tk[1:2], collapse = "*"), at = fmt_lab(gb$lab),
+          effect = if (length(th) == 1) th else NA_real_, F = Fv, df1 = length(th), df2 = f$df,
+          p = stats::pf(Fv, length(th), f$df, lower.tail = FALSE), stringsAsFactors = FALSE)
+      }
+    }
+    for (g in G) {
+      gr <- lapply(fsyms, function(a) grad_at(polys[[a]], g$vals))
+      for (j in seq_along(fsyms)) {
+        est <- sum(f$b * gr[[j]]); se <- sqrt(as.numeric(t(gr[[j]]) %*% f$V %*% gr[[j]]))
+        cond[[length(cond) + 1]] <- data.frame(effect_of = realname(fv), code = if (length(fsyms) > 1) fsyms[j] else "",
+          on = realname(o), moderators = fmt_lab(g$lab), effect = est, se = se, t = est / se,
+          p = 2 * stats::pt(-abs(est / se), f$df), LLCI = est - crit(f$df) * se, ULCI = est + crit(f$df) * se, stringsAsFactors = FALSE)
+      }
+      if (length(fsyms) > 1) {
+        Gm <- do.call(rbind, gr); th <- as.numeric(Gm %*% f$b); Fv <- wald_F(th, Gm %*% f$V %*% t(Gm))
+        eqtest[[length(eqtest) + 1]] <- data.frame(outcome = realname(o), moderators = fmt_lab(g$lab), F = Fv, df1 = length(th),
+          df2 = f$df, p = stats::pf(Fv, length(th), f$df, lower.tail = FALSE), stringsAsFactors = FALSE)
+        C <- codes$X
+        for (i in seq_len(nrow(C))) cmeans[[length(cmeans) + 1]] <- data.frame(outcome = realname(o), moderators = fmt_lab(g$lab),
+          category = rownames(C)[i], mean = predict_at(o, c(g$vals, C[i, ])), stringsAsFactors = FALSE)
+      }
+    }
+    # Johnson-Neyman: one continuous moderator entering linearly, one focal symbol
+    p1 <- polys[[1]]
+    if (jn && length(fsyms) == 1 && length(mvars) == 1 && !mvars %in% mc_vars && !dich(D[[mvars]]) &&
+        all(lengths(lapply(p1, `[[`, "m")) <= 1)) {
+      mv <- mvars; tc <- crit(f$df)
+      c1 <- uncn(o, p1[[which(lengths(lapply(p1, `[[`, "m")) == 0)]]$c)
+      c3 <- uncn(o, p1[[which(lengths(lapply(p1, `[[`, "m")) == 1)]]$c)
+      b1 <- f$b[[c1]]; b3 <- f$b[[c3]]; v11 <- f$V[c1, c1]; v33 <- f$V[c3, c3]; v13 <- f$V[c1, c3]
+      Aq <- b3^2 - tc^2 * v33; Bq <- 2 * (b1 * b3 - tc^2 * v13); Cq <- b1^2 - tc^2 * v11
+      disc <- Bq^2 - 4 * Aq * Cq
       rng <- range(D[[mv]])
-      roots <- if (disc >= 0 && A != 0) sort((-Bq + c(-1, 1) * sqrt(disc)) / (2 * A)) else numeric()
+      roots <- if (disc >= 0 && Aq != 0) sort((-Bq + c(-1, 1) * sqrt(disc)) / (2 * Aq)) else numeric()
       roots <- roots[roots >= rng[1] & roots <= rng[2]]
-      for (r in roots) jn_pts[[length(jn_pts) + 1]] <- data.frame(effect_of = realname(a), on = realname(l$to), moderator = realname(mv),
+      for (r in roots) jn_pts[[length(jn_pts) + 1]] <- data.frame(effect_of = realname(fv), on = realname(o), moderator = realname(mv),
         value = r, pct_below = 100 * mean(D[[mv]] < r), pct_above = 100 * mean(D[[mv]] > r), stringsAsFactors = FALSE)
       vals <- sort(unique(c(seq(rng[1], rng[2], length.out = 21), roots)))
       est <- b1 + b3 * vals; se <- sqrt(v11 + 2 * vals * v13 + vals^2 * v33)
-      jn_tab[[length(jn_tab) + 1]] <- data.frame(effect_of = realname(a), on = realname(l$to), moderator = realname(mv), value = vals,
+      jn_tab[[length(jn_tab) + 1]] <- data.frame(effect_of = realname(fv), on = realname(o), moderator = realname(mv), value = vals,
         effect = est, se = se, t = est / se, p = 2 * stats::pt(-abs(est / se), f$df), LLCI = est - tc * se, ULCI = est + tc * se,
         stringsAsFactors = FALSE)
+      jn_info[[length(jn_info) + 1]] <- list(focal = realname(fv), outcome = realname(o), moderator = realname(mv),
+        b1 = b1, b3 = b3, v11 = v11, v33 = v33, v13 = v13, df = f$df, range = rng, roots = roots, x = D[[mv]])
     }
-    # plot data: predicted outcome at focal x moderator values, other terms at their means
-    xf <- D[[l$from]]
-    fv <- if (dich(xf)) sort(unique(xf)) else if (probe == "sd") mean(xf) + c(-1, 0, 1) * stats::sd(xf)
-          else unname(stats::quantile(xf, c(0.16, 0.5, 0.84), type = 6))
-    P <- merge(stats::setNames(data.frame(fv), l$from), G, by = NULL)
-    base <- as.list(colMeans(D))
-    pred <- vapply(seq_len(nrow(P)), function(i) {
-      vv <- base; for (k in names(P)) vv[[k]] <- P[[k]][i]
-      tt <- names(f$b)[-1]
-      f$b[[1]] + sum(vapply(tt, function(t) f$b[[t]] * prod(unlist(vv[strsplit(t, ":", fixed = TRUE)[[1]]])), 0))
-    }, 0)
-    mcols <- setdiff(names(P), l$from)
-    plots[[length(plots) + 1]] <- data.frame(outcome = realname(l$to), focal = realname(l$from), focal_value = P[[l$from]],
-      moderators = vapply(seq_len(nrow(P)), function(i) paste(sprintf("%s = %.3f", realname(mcols), unlist(P[i, mcols])), collapse = ", "), ""),
-      predicted = pred, stringsAsFactors = FALSE)
+    # plot data: predicted outcome at focal x moderator values, other variables at their means
+    if (length(fsyms) > 1) {
+      C <- codes$X; fl <- lapply(seq_len(nrow(C)), function(i) list(vals = C[i, ], label = rownames(C)[i], num = i))
+    } else {
+      xf <- D[[fv]]
+      fvv <- if (dich(xf)) sort(unique(xf)) else if (probe == "sd") mean(xf) + c(-1, 0, 1) * stats::sd(xf)
+             else unname(stats::quantile(xf, c(0.16, 0.5, 0.84), type = 6))
+      fl <- lapply(fvv, function(p) list(vals = stats::setNames(p, fv), label = p, num = p))
+    }
+    for (g in G) for (fl1 in fl) plots[[length(plots) + 1]] <- data.frame(outcome = realname(o), focal = realname(fv),
+      focal_value = if (is.numeric(fl1$label)) sprintf("%.3f", fl1$label) else fl1$label, focal_num = fl1$num,
+      moderators = fmt_lab(g$lab), predicted = predict_at(o, c(g$vals, fl1$vals)), stringsAsFactors = FALSE)
   }
-  bind <- function(x) if (length(x)) { d <- do.call(rbind, x); rownames(d) <- NULL; d }
-  # ---- direct effect (normal theory, as PROCESS)
-  ly <- links[["X>Y"]]; fy <- fits[["Y"]]; Gd <- grid_for(ly$mod$vars)
-  direct <- bind(lapply(seq_len(nrow(Gd)), function(g) {
-    wv <- if (length(ly$mod$vars)) as.list(Gd[g, , drop = FALSE]) else list()
-    gr <- grad(ly, wv); est <- sum(fy$b[names(gr)] * gr); se <- sqrt(as.numeric(t(gr) %*% fy$V[names(gr), names(gr)] %*% gr))
-    data.frame(moderators = if (length(wv)) paste(sprintf("%s = %.3f", realname(names(wv)), unlist(wv)), collapse = ", ") else "",
-               effect = est, se = se, t = est / se, p = 2 * stats::pt(-abs(est / se), fy$df),
-               LLCI = est - crit(fy$df) * se, ULCI = est + crit(fy$df) * se, stringsAsFactors = FALSE)
-  }))
-  # ---- indirect effects with bootstrap
-  chains <- list()
+  # ---- direct effect of X on Y
+  fy <- fits[["Y"]]
+  dpolys <- lapply(stats::setNames(xs, xs), function(a) link_poly("Y", a))
+  dvars <- unique(unlist(lapply(dpolys, poly_vars)))
+  sdX <- if ("X" %in% mc_vars) NA_real_ else stats::sd(D$X); sdY <- stats::sd(D$Y)
+  direct <- bind(unlist(lapply(grid_rows(dvars), function(g) lapply(xs, function(a) {
+    gr <- stats::setNames(numeric(length(fy$b)), names(fy$b))
+    for (e in dpolys[[a]]) { k <- uncn("Y", e$c); gr[[k]] <- gr[[k]] + (if (length(e$m)) prod(g$vals[e$m]) else 1) }
+    est <- sum(fy$b * gr); se <- sqrt(as.numeric(t(gr) %*% fy$V %*% gr))
+    data.frame(code = if (length(xs) > 1) a else "", moderators = fmt_lab(g$lab), effect = est, se = se, t = est / se,
+               p = 2 * stats::pt(-abs(est / se), fy$df), LLCI = est - crit(fy$df) * se, ULCI = est + crit(fy$df) * se, stringsAsFactors = FALSE)
+  })), recursive = FALSE))
+  if (!length(dvars) && length(Ms)) {
+    direct$c_ps <- direct$effect / sdY
+    if (length(xs) == 1) direct$c_cs <- direct$effect * sdX / sdY
+  }
+  omnibus <- list()
+  if (length(xs) > 1 && !length(dvars)) {
+    Fv <- wald_terms(fy, xs)
+    omnibus[[length(omnibus) + 1]] <- data.frame(effect = if (length(Ms)) "Direct effect of X on Y" else "Effect of X on Y",
+      R2_change = fy$r2 - r2_without("Y", xs), F = Fv, df1 = length(xs), df2 = fy$df,
+      p = stats::pf(Fv, length(xs), fy$df, lower.tail = FALSE), stringsAsFactors = FALSE)
+  }
+  # ---- indirect effects: sources (codes of X) x mediator chains
+  paths <- list()
   if (length(Ms)) {
     if (def$mediators == "serial") {
-      for (k in seq_along(Ms)) for (s in utils::combn(Ms, k, simplify = FALSE)) chains[[length(chains) + 1]] <- c("X", s, "Y")
-    } else for (mi in Ms) chains[[length(chains) + 1]] <- c("X", mi, "Y")
+      for (k in seq_along(Ms)) for (s in utils::combn(Ms, k, simplify = FALSE)) paths[[length(paths) + 1]] <- s
+    } else for (mi in Ms) paths[[length(paths) + 1]] <- mi
   }
-  chain_links <- function(ch) lapply(seq_len(length(ch) - 1), function(i) links[[paste0(ch[i], ">", ch[i + 1])]])
-  chain_mods <- function(ch) unique(unlist(lapply(chain_links(ch), function(l) l$mod$vars)))
-  ind_rows <- list()
-  for (ch in chains) {
-    G <- grid_for(chain_mods(ch))
-    for (g in seq_len(nrow(G))) ind_rows[[length(ind_rows) + 1]] <- list(chain = ch, w = if (length(chain_mods(ch))) as.list(G[g, , drop = FALSE]) else list())
+  chains <- list()
+  for (a in xs) for (pth in paths) {
+    P <- link_poly(pth[1], a)
+    if (length(pth) > 1) for (i in 2:length(pth)) P <- proc_pmul(P, link_poly(pth[i], pth[i - 1]))
+    P <- proc_pmul(P, link_poly("Y", pth[length(pth)]))
+    chains[[length(chains) + 1]] <- list(source = a, path = pth, poly = P, vars = var_order(poly_vars(P)),
+      name = paste(realname(c("X", pth, "Y")), collapse = " -> "))
   }
-  moderated <- any(vapply(chains, function(ch) length(chain_mods(ch)) > 0, TRUE))
-  # indices of moderated mediation (structural: the moderator enters one link of the chain)
-  idx_def <- list()
-  for (ch in chains) {
-    ls <- chain_links(ch); per <- lapply(ls, function(l) l$mod)
-    on <- which(vapply(per, function(md) length(md$vars) > 0, TRUE))
-    if (length(on) != 1) next
-    md <- per[[on]]
-    if (md$three) idx_def[[length(idx_def) + 1]] <- list(chain = ch, type = "Index of moderated moderated mediation", vars = c("W", "Z"))
-    else for (v in md$vars) idx_def[[length(idx_def) + 1]] <- list(chain = ch,
-      type = if (length(md$vars) > 1) "Partial index of moderated mediation" else "Index of moderated mediation", vars = v)
-  }
-  # conditional indices for three-way models: index for W at each value of Z
-  cidx_def <- list()
-  for (d in idx_def) if (length(d$vars) == 2) for (zv in probes$Z) cidx_def[[length(cidx_def) + 1]] <- list(chain = d$chain, z = zv)
-  sdX <- stats::sd(D$X); sdY <- stats::sd(D$Y)
-  stat_fun <- function(B) {
-    ind <- vapply(ind_rows, function(r) {
-      wv <- r$w; for (v in c("W", "Z")) if (is.null(wv[[v]])) wv[[v]] <- 0
-      prod(vapply(chain_links(r$chain), function(l) theta(B, l, wv), 0))
-    }, 0)
-    fch <- function(ch, wv) prod(vapply(chain_links(ch), function(l) theta(B, l, wv), 0))
-    idx <- vapply(idx_def, function(d) {
-      if (length(d$vars) == 2) fch(d$chain, list(W = 1, Z = 1)) - fch(d$chain, list(W = 1, Z = 0)) -
-        fch(d$chain, list(W = 0, Z = 1)) + fch(d$chain, list(W = 0, Z = 0))
-      else { w1 <- list(W = 0, Z = 0); w0 <- w1; w1[[d$vars]] <- 1; fch(d$chain, w1) - fch(d$chain, w0) }
-    }, 0)
-    cidx <- vapply(cidx_def, function(d) fch(d$chain, list(W = 1, Z = d$z)) - fch(d$chain, list(W = 0, Z = d$z)), 0)
-    list(ind = ind, idx = idx, cidx = cidx)
-  }
-  s0 <- stat_fun(B0)
-  nb <- if (length(chains)) nboot else 0L
-  BI <- matrix(NA_real_, nb, length(ind_rows)); BX <- matrix(NA_real_, nb, length(idx_def)); BC <- matrix(NA_real_, nb, length(cidx_def))
-  BSD <- matrix(NA_real_, nb, 2)
+  moderated <- any(vapply(chains, function(ch) length(ch$vars) > 0, TRUE))
+  # bootstrap coefficient draws
+  nb <- if (length(chains)) as.integer(nboot) else 0L
+  Bb <- matrix(NA_real_, nb, length(b0), dimnames = list(NULL, names(b0))); BSD <- matrix(NA_real_, nb, 2)
   if (nb > 0) {
     if (!is.null(seed)) set.seed(seed)
     n <- nrow(D)
     for (b in seq_len(nb)) {
       Db <- D[sample.int(n, n, replace = TRUE), , drop = FALSE]
-      s <- tryCatch({
-        Bb <- lapply(stats::setNames(names(eqs), names(eqs)), function(o) {
-          Xi <- cbind(constant = 1, design(Db, eqs[[o]])); stats::setNames(qr.coef(qr(Xi), Db[[o]]), colnames(Xi)) })
-        stat_fun(Bb)
-      }, error = function(e) NULL)
-      if (!is.null(s) && all(is.finite(s$ind))) { BI[b, ] <- s$ind; BX[b, ] <- s$idx; BC[b, ] <- s$cidx; BSD[b, ] <- c(stats::sd(Db$X), stats::sd(Db$Y)) }
+      bb <- tryCatch(unlist(lapply(outs, function(o) {
+        Xi <- cbind(constant = 1, design(Db, eqs[[o]]$term)); qr.coef(qr(Xi), Db[[o]]) })), error = function(e) NULL)
+      if (!is.null(bb) && all(is.finite(bb))) { Bb[b, ] <- bb; BSD[b, ] <- c(if (length(xs) == 1) stats::sd(Db$X) else NA, stats::sd(Db$Y)) }
       if (!is.null(progress) && b %% 250 == 0) progress(b / nb)
     }
   }
@@ -344,62 +490,134 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, co
     bv <- bv[is.finite(bv)]
     if (!length(bv)) return(c(NA_real_, NA_real_, NA_real_))
     ps <- c(alpha / 2, 1 - alpha / 2)
-    if (boot_ci == "bc") {
-      z0 <- stats::qnorm(mean(bv < est)); ps <- stats::pnorm(2 * z0 + stats::qnorm(ps))
-    }
+    if (boot_ci == "bc") { z0 <- stats::qnorm(mean(bv < est)); ps <- stats::pnorm(2 * z0 + stats::qnorm(ps)) }
     c(stats::sd(bv), unname(stats::quantile(bv, ps, type = 6)))
   }
-  btab <- function(Bm, est, lab) bind(lapply(seq_along(est), function(j) {
-    ci <- if (nb > 0) bci(Bm[, j], est[j]) else rep(NA_real_, 3)
-    cbind(lab[[j]], data.frame(effect = est[j], boot_se = ci[1], boot_LLCI = ci[2], boot_ULCI = ci[3]))
-  }))
-  chain_name <- function(ch) paste(realname(ch), collapse = " -> ")
-  indirect <- if (length(ind_rows)) btab(BI, s0$ind, lapply(ind_rows, function(r) data.frame(path = chain_name(r$chain),
-    moderators = if (length(r$w)) paste(sprintf("%s = %.3f", realname(names(r$w)), unlist(r$w)), collapse = ", ") else "",
-    stringsAsFactors = FALSE)))
-  index <- if (length(idx_def)) btab(BX, s0$idx, lapply(idx_def, function(d) data.frame(path = chain_name(d$chain), type = d$type,
-    moderator = paste(realname(d$vars), collapse = " x "), stringsAsFactors = FALSE)))
-  cindex <- if (length(cidx_def)) btab(BC, s0$cidx, lapply(cidx_def, function(d) data.frame(path = chain_name(d$chain),
-    moderator = realname("W"), at = sprintf("%s = %.3f", realname("Z"), d$z), stringsAsFactors = FALSE)))
+  brow <- function(est, draws) {
+    ci <- if (nb > 0) bci(draws, est) else rep(NA_real_, 3)
+    data.frame(effect = est, boot_se = ci[1], boot_LLCI = ci[2], boot_ULCI = ci[3])
+  }
+  ev <- function(P, vals) list(est = proc_peval(P, vals, B0), draws = if (nb > 0) proc_peval(P, vals, Bb) else numeric())
+  code_col <- function(ch) if (length(xs) > 1) ch$source else ""
+  ind_rows <- list(); ind_draws <- list(); pcon <- list(); idx <- list(); cidx <- list(); idx_draws <- list()
+  for (ci in seq_along(chains)) {
+    ch <- chains[[ci]]; G <- grid_rows(ch$vars); E <- list()
+    for (g in G) {
+      r <- ev(ch$poly, g$vals); E[[length(E) + 1]] <- r
+      ind_rows[[length(ind_rows) + 1]] <- cbind(data.frame(path = ch$name, code = code_col(ch), moderators = fmt_lab(g$lab), stringsAsFactors = FALSE),
+                                                brow(r$est, r$draws))
+      ind_draws[[length(ind_draws) + 1]] <- r$draws
+    }
+    if (contrast && length(G) > 1 && length(G) <= 12) for (i in seq_along(G)) for (j in seq_along(G)) if (j > i)
+      pcon[[length(pcon) + 1]] <- cbind(data.frame(path = ch$name, code = code_col(ch), effect1 = fmt_lab(G[[j]]$lab), effect2 = fmt_lab(G[[i]]$lab),
+                                                   stringsAsFactors = FALSE), brow(E[[j]]$est - E[[i]]$est, E[[j]]$draws - E[[i]]$draws))
+    # indices of moderated mediation
+    P <- ch$poly; msyms <- unique(unlist(lapply(P, `[[`, "m")))
+    if (!length(msyms)) next
+    deg <- vapply(msyms, function(s) max(vapply(P, function(e) sum(e$m == s), 0)), 0)
+    if (any(deg > 1) || any(symvar(msyms) %in% c("X", Ms))) next
+    vars <- unique(symvar(msyms))
+    crossed <- unique(unlist(lapply(P, function(e) { vv <- unique(symvar(e$m)); if (length(vv) > 1) vv })))
+    free <- setdiff(vars, crossed)
+    for (vv in free) for (s in msyms[symvar(msyms) == vv]) {
+      r <- ev(proc_pderiv(P, s), numeric())
+      idx[[length(idx) + 1]] <- cbind(data.frame(path = ch$name, code = code_col(ch),
+        type = if (length(vars) > 1) "Partial index of moderated mediation" else "Index of moderated mediation",
+        moderator = if (s %in% ws && length(ws) > 1) s else realname(vv), stringsAsFactors = FALSE), brow(r$est, r$draws))
+      idx_draws[[length(idx_draws) + 1]] <- r$draws
+    }
+    if (length(crossed) == 2) {
+      cv <- var_order(crossed); s1 <- msyms[symvar(msyms) == cv[1]]; s2 <- msyms[symvar(msyms) == cv[2]]
+      if (length(s1) == 1 && length(s2) == 1) {
+        r <- ev(proc_pderiv(proc_pderiv(P, s1), s2), numeric())
+        idx[[length(idx) + 1]] <- cbind(data.frame(path = ch$name, code = code_col(ch), type = "Index of moderated moderated mediation",
+          moderator = paste(realname(cv), collapse = " x "), stringsAsFactors = FALSE), brow(r$est, r$draws))
+        idx_draws[[length(idx_draws) + 1]] <- r$draws
+        d1 <- proc_pderiv(P, s1)
+        for (g in grid_rows(cv[2])) {
+          r <- ev(d1, g$vals)
+          cidx[[length(cidx) + 1]] <- cbind(data.frame(path = ch$name, code = code_col(ch), moderator = realname(cv[1]), at = fmt_lab(g$lab),
+                                                       stringsAsFactors = FALSE), brow(r$est, r$draws))
+        }
+      }
+    }
+  }
+  indirect <- bind(ind_rows)
   total_ind <- NULL; contrasts <- NULL; std_ind <- NULL
   if (length(chains) && !moderated) {
-    tot0 <- sum(s0$ind); tb <- rowSums(BI)
-    total_ind <- btab(matrix(tb), tot0, list(data.frame(path = "Total indirect", stringsAsFactors = FALSE)))
-    if (contrast && length(chains) > 1) {
-      pr <- utils::combn(seq_along(chains), 2)
-      contrasts <- btab(BI[, pr[1, ], drop = FALSE] - BI[, pr[2, ], drop = FALSE],
-        s0$ind[pr[1, ]] - s0$ind[pr[2, ]],
-        lapply(seq_len(ncol(pr)), function(j) data.frame(contrast = sprintf("(%s) minus (%s)", chain_name(chains[[pr[1, j]]]),
-                                                                            chain_name(chains[[pr[2, j]]])), stringsAsFactors = FALSE)))
+    tot <- list(); con <- list(); std <- list()
+    partial <- length(xs) > 1 || dich(D$X)
+    sc0 <- if (partial) 1 / sdY else sdX / sdY
+    scb <- if (nb > 0) { if (partial) 1 / BSD[, 2] else BSD[, 1] / BSD[, 2] } else numeric()
+    for (a in xs) {
+      sel <- which(vapply(chains, function(ch) ch$source == a, TRUE))
+      e0 <- indirect$effect[sel]
+      dr <- if (nb > 0) do.call(cbind, ind_draws[sel]) else matrix(numeric(), 0, length(sel))
+      labs <- vapply(sel, function(i) chains[[i]]$name, "")
+      if (length(sel) > 1) tot[[length(tot) + 1]] <- cbind(data.frame(path = "Total indirect", code = if (length(xs) > 1) a else "",
+                                                                       stringsAsFactors = FALSE), brow(sum(e0), rowSums(dr)))
+      if (contrast && length(sel) > 1) {
+        pr <- utils::combn(seq_along(sel), 2)
+        for (j in seq_len(ncol(pr))) con[[length(con) + 1]] <- cbind(data.frame(contrast = sprintf("(%s) minus (%s)", labs[pr[1, j]], labs[pr[2, j]]),
+          code = if (length(xs) > 1) a else "", stringsAsFactors = FALSE), brow(e0[pr[1, j]] - e0[pr[2, j]], dr[, pr[1, j]] - dr[, pr[2, j]]))
+      }
+      # standardised: completely (continuous X) or partially (dichotomous or multicategorical X)
+      e_all <- c(e0, if (length(sel) > 1) sum(e0)); d_all <- if (length(sel) > 1) cbind(dr, rowSums(dr)) else dr
+      l_all <- c(labs, if (length(sel) > 1) "Total indirect")
+      for (j in seq_along(e_all)) std[[length(std) + 1]] <- cbind(data.frame(path = l_all[j], code = if (length(xs) > 1) a else "",
+        standardization = if (partial) "partially (by SD of Y)" else "completely", stringsAsFactors = FALSE),
+        brow(e_all[j] * sc0, if (nb > 0) d_all[, j] * scb else numeric()))
+      if (contrast && length(sel) > 1) for (j in seq_len(ncol(pr))) std[[length(std) + 1]] <- cbind(data.frame(
+        path = sprintf("(%s) minus (%s)", labs[pr[1, j]], labs[pr[2, j]]), code = if (length(xs) > 1) a else "",
+        standardization = if (partial) "partially (by SD of Y)" else "completely", stringsAsFactors = FALSE),
+        brow((e0[pr[1, j]] - e0[pr[2, j]]) * sc0, if (nb > 0) (dr[, pr[1, j]] - dr[, pr[2, j]]) * scb else numeric()))
     }
-    if (dich(D$X)) {
-      ps0 <- c(s0$ind, tot0) / sdY
-      pB <- cbind(BI, tb) / BSD[, 2]
-      std_ind <- btab(pB, ps0, lapply(c(vapply(chains, chain_name, ""), "Total indirect"),
-                                      function(p) data.frame(path = p, standardization = "partially (by SD of Y)", stringsAsFactors = FALSE)))
-    } else {
-      cs0 <- c(s0$ind, tot0) * sdX / sdY
-      cB <- cbind(BI, tb) * BSD[, 1] / BSD[, 2]
-      std_ind <- btab(cB, cs0, lapply(c(vapply(chains, chain_name, ""), "Total indirect"),
-                                      function(p) data.frame(path = p, standardization = "completely", stringsAsFactors = FALSE)))
-    }
+    total_ind <- bind(tot); contrasts <- bind(con); std_ind <- bind(std)
   }
-  # ---- total effect of X (unmoderated mediation models)
+  # ---- total effect of X (unmoderated mediation)
   total_eff <- NULL
-  if (total && length(Ms) && !moderated && !length(mods$xy$vars)) {
-    tt <- c("X", if (cov_in != "m") Cs)
-    f <- proc_ols(D$Y, design(D, tt), se_type); se <- sqrt(f$V["X", "X"]); est <- f$b[["X"]]
-    total_eff <- data.frame(effect = est, se = se, t = est / se, p = 2 * stats::pt(-abs(est / se), f$df),
-                            LLCI = est - crit(f$df) * se, ULCI = est + crit(f$df) * se,
-                            c_ps = est / sdY, c_cs = est * sdX / sdY)
+  if (total && length(Ms) && !moderated && !length(dvars)) {
+    tt <- c(xs, if (cov_in != "m") Cs)
+    f <- proc_ols(D$Y, design(D, tt), se_type)
+    total_eff <- bind(lapply(xs, function(a) {
+      se <- sqrt(f$V[a, a]); est <- f$b[[a]]
+      d <- data.frame(code = if (length(xs) > 1) a else "", effect = est, se = se, t = est / se, p = 2 * stats::pt(-abs(est / se), f$df),
+                      LLCI = est - crit(f$df) * se, ULCI = est + crit(f$df) * se, c_ps = est / sdY, stringsAsFactors = FALSE)
+      if (length(xs) == 1) d$c_cs <- est * sdX / sdY
+      d
+    }))
+    if (length(xs) > 1) {
+      Fv <- wald_F(f$b[xs], f$V[xs, xs]); r2r <- if (length(tt) > length(xs)) proc_ols(D$Y, design(D, setdiff(tt, xs)), "classic")$r2 else 0
+      omnibus <- c(list(data.frame(effect = "Total effect of X on Y", R2_change = f$r2 - r2r, F = Fv, df1 = length(xs), df2 = f$df,
+                                   p = stats::pf(Fv, length(xs), f$df, lower.tail = FALSE), stringsAsFactors = FALSE)), omnibus)
+    }
   }
-  structure(list(model = model, description = def$description, roles = roles, n = nrow(D), n_dropped = n_all - nrow(D),
-                 centered = realname(centered), probes = lapply(probes, function(p) p), equations = eq_tab, summary = summ,
-                 interaction_tests = itests, conditional = bind(cond), jn_points = bind(jn_pts), jn_table = bind(jn_tab),
-                 direct = direct, indirect = indirect, total_indirect = total_ind, contrasts = contrasts,
-                 standardized_indirect = std_ind, index = index, conditional_index = cindex, total = total_eff,
+  dropcode <- function(d) { if (!is.null(d) && "code" %in% names(d) && all(d$code == "")) d$code <- NULL; d }
+  dropmod <- function(d) { if (!is.null(d) && "moderators" %in% names(d) && all(d$moderators == "")) d$moderators <- NULL; d }
+  pl <- intersect(c("W", "Z", "V", "Q"), need)
+  probes_out <- lapply(stats::setNames(pl, pl), function(v) {
+    l <- vapply(levels_of(v), function(e) as.character(e$label), ""); if (v %in% mc_vars) l else vapply(levels_of(v), function(e) e$label, 0) })
+  coding <- lapply(codes, function(C) { d <- data.frame(category = rownames(C), C, check.names = FALSE, stringsAsFactors = FALSE); rownames(d) <- NULL; d })
+  cvars <- unique(unlist(lapply(chains, `[[`, "vars")))
+  structure(list(model = model, description = def$description, in_process5 = def$in_process5, roles = roles, n = nrow(D),
+                 n_dropped = n_all - nrow(D), mcx = mcx, mcw = mcw, coding = coding,
+                 centered = realname(centered), probes = probes_out, equations = eq_tab, summary = summ,
+                 interaction_tests = itests, conditional_interactions = bind(cint), conditional = dropcode(bind(cond)),
+                 equality_tests = bind(eqtest), conditional_means = bind(cmeans),
+                 jn_points = bind(jn_pts), jn_table = bind(jn_tab), direct = dropmod(dropcode(direct)), omnibus = bind(omnibus),
+                 indirect = dropmod(dropcode(indirect)), total_indirect = dropcode(total_ind), contrasts = dropcode(contrasts),
+                 conditional_contrasts = dropcode(bind(pcon)), standardized_indirect = dropcode(std_ind),
+                 index = dropcode(bind(idx)), conditional_index = dropcode(bind(cidx)), total = dropcode(total_eff),
                  plot_data = bind(plots), se_type = se_type, nboot = nb, boot_ci = boot_ci, alpha = alpha, seed = seed,
-                 center = center, probe = probe, cov_in = cov_in),
+                 center = center, probe = probe, cov_in = cov_in,
+                 boot = list(B = Bb, sd = BSD, indirect = if (nb > 0 && length(ind_draws)) do.call(cbind, ind_draws),
+                             index = if (nb > 0 && length(idx_draws)) do.call(cbind, idx_draws)),
+                 internal = list(b0 = b0, chains = lapply(chains, function(ch) ch[c("source", "path", "poly", "vars", "name")]),
+                                 levels = lapply(stats::setNames(cvars, cvars), levels_of),
+                                 ranges = lapply(D[num_sym], range), dich = vapply(D[num_sym], dich, TRUE),
+                                 realnames = stats::setNames(realname(c(names(roles), xs, ws)), c(names(roles), xs, ws)),
+                                 jn = jn_info, links = links_mod, mediators = Ms, xs = xs, ws = ws, serial = def$mediators == "serial",
+                                 template = tp, mc_vars = mc_vars)),
             class = "pl_process_model")
 }
 
@@ -414,29 +632,44 @@ print.pl_process_model <- function(x, digits = 3, ...) {
 pl_process_tables <- function(x, digits = 3) {
   r <- function(d) { if (is.null(d)) return(NULL); num <- vapply(d, is.numeric, TRUE); d[num] <- lapply(d[num], round, digits); d }
   roles <- x$roles
-  rl <- c(X = "X (focal predictor)", Y = "Y (outcome)", W = "W (moderator)", Z = "Z (moderator)")
+  rl <- c(X = "X (focal predictor)", Y = "Y (outcome)", W = "W (moderator)", Z = "Z (moderator)", V = "V (moderator)", Q = "Q (moderator)")
   rn <- vapply(names(roles), function(k) if (k %in% names(rl)) rl[[k]] else if (startsWith(k, "M")) paste0(k, " (mediator)") else paste0("Covariate ", sub("C", "", k)), "")
   ci <- if (x$boot_ci == "bc") "bias-corrected" else "percentile"
+  mcl <- c(indicator = "indicator", sequential = "sequential", helmert = "Helmert", effect = "effect")
+  retired <- !isTRUE(x$in_process5)
   tabs <- list()
   tabs[["Model"]] <- rbind(data.frame(item = rn, value = unname(roles)),
-    data.frame(item = c("PROCESS model", "Description", "Sample size", "Cases dropped (missing values)", "Mean-centred variables",
+    data.frame(item = c("PROCESS model", "Description", if (retired) "Note",
+                        if (x$mcx != "none") "Multicategorical X", if (x$mcw != "none") "Multicategorical W",
+                        "Sample size", "Cases dropped (missing values)", "Mean-centred variables",
                         "Standard errors", "Bootstrap samples", "Bootstrap intervals", "Confidence level"),
-               value = c(x$model, x$description, x$n, x$n_dropped, if (length(x$centered)) paste(x$centered, collapse = ", ") else "none",
+               value = c(x$model, x$description, if (retired) "Retired from current PROCESS versions; estimated from Hayes' original template",
+                         if (x$mcx != "none") paste(mcl[[x$mcx]], "coding"), if (x$mcw != "none") paste(mcl[[x$mcw]], "coding"),
+                         x$n, x$n_dropped, if (length(x$centered)) paste(x$centered, collapse = ", ") else "none",
                          x$se_type, x$nboot, ci, sprintf("%g%%", 100 * (1 - x$alpha)))))
+  for (L in names(x$coding)) tabs[[sprintf("Coding of categorical %s", L)]] <- r(x$coding[[L]])
   tabs[["Model summaries"]] <- r(x$summary)
   for (o in unique(x$equations$outcome)) tabs[[paste0("Outcome: ", o)]] <- r(x$equations[x$equations$outcome == o, -1])
   tabs[["Tests of highest-order interactions"]] <- r(x$interaction_tests)
+  tabs[["Conditional two-way interactions at values of the third variable"]] <- r(x$conditional_interactions)
   tabs[["Conditional effects of the focal predictor"]] <- r(x$conditional)
+  tabs[["Tests of equality of conditional means"]] <- r(x$equality_tests)
+  tabs[["Estimated conditional means"]] <- r(x$conditional_means)
   tabs[["Johnson-Neyman significance region"]] <- r(x$jn_points)
   tabs[["Johnson-Neyman table"]] <- r(x$jn_table)
-  tabs[["Total effect of X on Y"]] <- r(x$total)
-  tabs[[if (!is.null(x$direct) && any(nzchar(x$direct$moderators))) "Conditional direct effect of X on Y" else "Direct effect of X on Y"]] <- r(x$direct)
+  rel <- function(d) !is.null(d) && "code" %in% names(d)
+  tabs[[if (rel(x$total)) "Relative total effects of X on Y" else "Total effect of X on Y"]] <- r(x$total)
+  dl <- paste0(if (rel(x$direct)) "Relative " else "", if (!is.null(x$direct) && "moderators" %in% names(x$direct)) "conditional " else "",
+               "direct effect", if (rel(x$direct)) "s" else "", " of X on Y")
+  tabs[[paste0(toupper(substr(dl, 1, 1)), substr(dl, 2, nchar(dl)))]] <- r(x$direct)
+  tabs[["Omnibus tests of X"]] <- r(x$omnibus)
   tabs[["Indirect effects of X on Y"]] <- r(x$indirect)
   tabs[["Total indirect effect"]] <- r(x$total_indirect)
   tabs[["Pairwise contrasts of indirect effects"]] <- r(x$contrasts)
+  tabs[["Pairwise contrasts between conditional indirect effects"]] <- r(x$conditional_contrasts)
   tabs[["Standardized indirect effects"]] <- r(x$standardized_indirect)
   tabs[["Index of moderated mediation"]] <- r(x$index)
   tabs[["Conditional index of moderated mediation"]] <- r(x$conditional_index)
-  tabs[["Data for visualizing interactions"]] <- r(x$plot_data)
+  tabs[["Data for visualizing interactions"]] <- r(x$plot_data[setdiff(names(x$plot_data), "focal_num")])
   Filter(function(d) !is.null(d) && nrow(d) > 0, tabs)
 }
