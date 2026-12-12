@@ -230,6 +230,16 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     if (!is.null(cbsem$modindices)) tables[[paste0(lab, ": modification indices")]] <- r(cbsem$modindices)
     if (!is.null(cbsem$simple_slopes)) tables[[paste0(lab, ": simple slopes")]] <- r(stats::setNames(cbsem$simple_slopes,
       c("interaction", "independent", "moderator", "outcome", "moderator level (SD)", "slope (unstandardized)")))
+    mg <- cbsem$mga
+    if (!is.null(mg)) {
+      ml <- paste(lab, "MGA")
+      tables[[paste0(ml, ": groups")]] <- data.frame(group = names(mg$n), observations = unname(mg$n))
+      tables[[paste0(ml, ": measurement invariance")]] <- r(stats::setNames(mg$invariance,
+        c("model", "chi-square", "df", "CFI", "RMSEA", "SRMR", "chi-square difference", "df difference", "p", "CFI change", "RMSEA change", "conclusion")))
+      if (!is.null(mg$paths)) tables[[paste0(ml, ": path coefficients by group")]] <- r(ci(mg$paths))
+      if (!is.null(mg$differences)) tables[[paste0(ml, ": path differences (Wald test)")]] <- r(stats::setNames(mg$differences,
+        c("from", "to", "group 1", "group 2", "estimate 1", "estimate 2", "difference", "Wald chi-square", "df", "p")))
+    }
     cd <- cbsem$diagnostics
     if (!is.null(cd)) {
       tables[[paste0(lab, ": admissibility checks")]] <- cd$checks
@@ -239,11 +249,16 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     }
     tables[["Overview"]] <- rbind(tables[["Overview"]], data.frame(
       item = c(paste(lab, "estimator"), paste(lab, "missing values"), paste(lab, "observations"), paste(lab, "standard errors"),
-               if (!is.null(cbsem$interaction)) paste(lab, "interaction terms")),
+               if (!is.null(cbsem$interaction)) paste(lab, "interaction terms"),
+               if (!is.null(cbsem$mga)) paste(lab, "multigroup analysis"),
+               if (!is.null(cbsem$mga_error)) paste(lab, "multigroup analysis not run")),
       value = c(cbsem$estimator, cbsem$missing, cbsem$n,
                 if (cbsem$se == "bootstrap") sprintf("bootstrap (%d)", cbsem$nboot) else "standard",
                 if (!is.null(cbsem$interaction)) sprintf("%s product indicators, %s pairs",
-                  c(dblcent = "double-mean-centred", rca = "residual-centred")[[cbsem$interaction$method]], cbsem$interaction$pairs))))
+                  c(dblcent = "double-mean-centred", rca = "residual-centred")[[cbsem$interaction$method]], cbsem$interaction$pairs),
+                if (!is.null(cbsem$mga)) sprintf("by %s (%s); paths compared with loadings held equal", cbsem$mga$group,
+                                                  paste(cbsem$mga$levels, collapse = ", ")),
+                if (!is.null(cbsem$mga_error)) cbsem$mga_error)))
   }
   if (!is.null(gsca)) {
     bn <- function(d) { names(d)[names(d) == "boot_mean"] <- "bootstrap mean"; names(d)[names(d) == "lower"] <- "CI low"

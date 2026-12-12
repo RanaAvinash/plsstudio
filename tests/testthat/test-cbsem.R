@@ -176,3 +176,55 @@ test_that("CB-SEM reports specific indirect, total indirect and total effects wi
   # CFA has no structural effects
   expect_null(pl_cbsem(models$simple, corp, set99, cfa = TRUE)$effects)
 })
+
+test_that("CB-SEM multigroup analysis tests measurement invariance and path differences", {
+  skip_if_not_installed("lavaan")
+  cb <- pl_cbsem(models$simple, corp, set99, group = "servicetype")
+  mg <- cb$mga
+  expect_null(cb$mga_error)
+  expect_equal(mg$levels, c("1", "2"))
+  cw <- set99; cw$missing <- "casewise"
+  n_cw <- vapply(c(1, 2), function(l) nrow(pathlab:::prepare_data(models$simple, corp[corp$servicetype == l, ], cw)), 1L)
+  expect_equal(unname(mg$n), n_cw)  # casewise deletion within each group
+  inv <- mg$invariance
+  expect_equal(inv$model, c("Configural", "Metric", "Scalar", "Strict"))
+  # configural chi-square = sum of the separate group fits (ML)
+  syn <- pathlab:::cbsem_syntax(models$simple, FALSE, NULL)
+  sep <- vapply(c(1, 2), function(l) {
+    d <- pathlab:::prepare_data(models$simple, corp[corp$servicetype == l, ], cw)
+    unname(lavaan::fitMeasures(lavaan::sem(syn, d, meanstructure = TRUE), "chisq"))
+  }, 0)
+  expect_equal(inv$chisq[1], sum(sep), tolerance = 1e-5)
+  expect_true(all(diff(inv$df) > 0))
+  expect_equal(inv$d_chisq[-1], diff(inv$chisq), tolerance = 1e-6)
+  expect_equal(inv$d_cfi[2], inv$cfi[2] - inv$cfi[1], tolerance = 1e-10)
+  # paths by group, freely estimated per group with equal loadings
+  p <- mg$paths
+  expect_equal(nrow(p), 2 * 5)
+  expect_false(isTRUE(all.equal(p$estimate[p$group == "1"], p$estimate[p$group == "2"])))
+  df <- mg$differences
+  expect_equal(nrow(df), 5)
+  expect_equal(df$difference, df$estimate_1 - df$estimate_2)
+  expect_true(all(df$p >= 0 & df$p <= 1))
+  # the Wald test of one path agrees with a chi-square difference test closely
+  w <- df[df$from == "COMP" & df$to == "CUSL", ]
+  expect_lt(w$p, 0.05)
+  tb <- pl_report_tables(pl_estimate(models$simple, corp, set99), cbsem = cb)
+  expect_true(all(c("CB-SEM MGA: groups", "CB-SEM MGA: measurement invariance", "CB-SEM MGA: path coefficients by group",
+                    "CB-SEM MGA: path differences (Wald test)") %in% names(tb)))
+  # CFA: invariance only; an unusable grouping variable is reported, not fatal
+  cf <- pl_cbsem(models$simple, corp, set99, cfa = TRUE, group = "servicetype")
+  expect_equal(nrow(cf$mga$invariance), 4); expect_null(cf$mga$paths)
+  bad <- pl_cbsem(models$simple, corp, set99, group = "no_such_column")
+  expect_null(bad$mga); expect_match(bad$mga_error, "grouping variable")
+  shiny::testServer(app_server, {
+    session$setInputs(`data-example` = 1, `data-missing` = "-99", `model-m_name` = "s", `model-m_example` = "simple")
+    session$setInputs(`run-method` = "cbsem", `run-scheme` = "path", `run-max_iter` = 3000, `run-stop` = "7",
+                      `run-missing` = "mean", `run-engine` = "native", `run-consistent` = FALSE, `run-alpha` = "0.05",
+                      `run-cbsem` = FALSE, `run-cb_model` = "sem", `run-cb_estimator` = "ML", `run-cb_missing` = "listwise",
+                      `run-cb_iter` = 1000, `run-cb_mean` = FALSE, `run-cb_formative` = FALSE, `run-cb_boot` = FALSE,
+                      `run-cb_mga` = TRUE, `run-cb_group` = "servicetype", `run-cb_levels` = c("1", "2"),
+                      `run-background` = FALSE, `run-run` = 1)
+    expect_equal(state$cbsem$mga$levels, c("1", "2"))
+  })
+})

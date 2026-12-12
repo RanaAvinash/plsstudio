@@ -256,7 +256,8 @@ print.pl_job <- function(x, ...) {
 job_summary <- function(job) {
   s <- job$settings
   if (identical(job$method, "cbsem"))
-    return(paste0(if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " only (", job$cbsem$estimator, ")"))
+    return(paste0(if (isTRUE(job$cbsem$cfa)) "CFA" else "CB-SEM", " only (", job$cbsem$estimator, ")",
+                  if (!is.null(job$cbsem$group)) paste0(", MGA by ", job$cbsem$group) else ""))
   paste0(job$engine, ", ", s$weighting_scheme, " scheme",
          if (isTRUE(s$consistent)) ", PLSc" else "",
          if (!is.null(job$boot)) sprintf(", bootstrap %d (%s)", job$boot$nboot, job$boot$ci) else "",
