@@ -3,7 +3,7 @@
 
 process_model_choices <- function() {
   mt <- pl_process_models()
-  stats::setNames(as.character(mt$model), sprintf("Model %d: %s", mt$model, mt$description))
+  stats::setNames(as.character(mt$model), sprintf("Model %d: %s%s", mt$model, mt$description, ifelse(mt$in_process5, "", " (retired in PROCESS 3/4)")))
 }
 
 # data columns plus construct means of the current model
@@ -30,6 +30,8 @@ mod_process_ui <- function(id) {
       shiny::selectInput(ns("model"), "PROCESS model", process_model_choices(), selected = "4"),
       shiny::uiOutput(ns("model_help")),
       shiny::selectizeInput(ns("x"), "X (focal predictor)", choices = NULL),
+      shiny::conditionalPanel("input.model != '74'", ns = ns,
+        shiny::selectInput(ns("mcx"), "X is multicategorical", mc_choices())),
       shiny::selectizeInput(ns("y"), "Y (outcome)", choices = NULL),
       shiny::conditionalPanel("input.model != '1' && input.model != '2' && input.model != '3'", ns = ns,
         shiny::selectizeInput(ns("m"), "M (mediators, in causal order for model 6)", choices = NULL, multiple = TRUE)),
@@ -44,7 +46,9 @@ mod_process_ui <- function(id) {
             "Mean and +/- 1 SD" = "sd", "Values I enter" = "values")),
           shiny::conditionalPanel("input.probe == 'values'", ns = ns,
             shiny::textInput(ns("w_values"), "Values of W (comma separated)", ""),
-            shiny::textInput(ns("z_values"), "Values of Z (comma separated)", "")),
+            shiny::textInput(ns("z_values"), "Values of Z (comma separated)", ""),
+            shiny::textInput(ns("v_values"), "Values of V (comma separated)", ""),
+            shiny::textInput(ns("q_values"), "Values of Q (comma separated)", "")),
           shiny::selectInput(ns("se"), "Standard errors", c("Classic OLS" = "classic", "HC0" = "HC0", "HC1" = "HC1",
             "HC2" = "HC2", "HC3" = "HC3", "HC4" = "HC4")),
           shiny::numericInput(ns("nboot"), "Bootstrap samples", 5000, min = 0, step = 1000),
@@ -71,20 +75,24 @@ mod_process_server <- function(id, state) {
     res <- shiny::reactiveVal(NULL); err <- shiny::reactiveVal(NULL)
     vars <- shiny::reactive(process_variables(state$data, state$spec, state$missing_value))
     def <- shiny::reactive({ mt <- pl_process_models(); mt[mt$model == as.integer(input$model), ] })
-    needs <- shiny::reactive({ d <- def(); shiny::req(nrow(d)); unique(unlist(lapply(c(d$xm, d$my, d$xy), function(s) proc_mod(s)$vars))) })
+    needs <- shiny::reactive({ d <- def(); shiny::req(nrow(d)); if (nzchar(d$moderators)) strsplit(d$moderators, ", ", fixed = TRUE)[[1]] else character() })
     output$model_help <- shiny::renderUI({
       d <- def(); shiny::req(nrow(d))
       med <- switch(d$mediators, none = "no mediator", parallel = "one or more mediators (in parallel)", serial = "2 to 6 mediators in series")
-      lk <- c(if (nzchar(d$xm)) sprintf("X -> M by %s", d$xm), if (nzchar(d$my)) sprintf("M -> Y by %s", d$my),
-              if (nzchar(d$xy)) sprintf("X -> Y by %s", d$xy))
-      shiny::helpText(sprintf("Needs %s%s.", med, if (length(lk)) paste0("; moderation of ", paste(lk, collapse = ", ")) else ""),
-                      "W*Z is a three-way interaction.")
+      mods <- needs()
+      shiny::helpText(sprintf("%s. Needs %s%s.", d$description, med,
+                              if (length(mods)) paste0(" and moderator", if (length(mods) > 1) "s " else " ", paste(mods, collapse = ", ")) else ""),
+                      if (!d$in_process5) "Hayes retired this model from current PROCESS versions; it is estimated from his original template.")
     })
     output$wz <- shiny::renderUI({
       v <- names(vars()); n <- needs()
+      lab <- c(W = "W (moderator)", Z = "Z (second moderator)", V = "V (third moderator)", Q = "Q (fourth moderator)")
       shiny::tagList(
-        if ("W" %in% n) shiny::selectizeInput(ns("w"), "W (moderator)", choices = v, selected = shiny::isolate(input$w)),
-        if ("Z" %in% n) shiny::selectizeInput(ns("z"), "Z (second moderator)", choices = v, selected = shiny::isolate(input$z)))
+        lapply(intersect(c("W", "Z", "V", "Q"), n), function(L) {
+          id <- tolower(L)
+          shiny::tagList(shiny::selectizeInput(ns(id), lab[[L]], choices = v, selected = shiny::isolate(input[[id]])),
+            if (L == "W") shiny::selectInput(ns("mcw"), "W is multicategorical", mc_choices(), selected = shiny::isolate(input$mcw)))
+        }))
     })
     shiny::observe({
       v <- names(vars())
@@ -104,9 +112,14 @@ mod_process_server <- function(id, state) {
         shiny::withProgress(message = sprintf("PROCESS model %s", input$model), value = 0, {
           pl_process_model(vars(), as.integer(input$model), x = input$x, y = input$y,
             m = if (d$mediators != "none") opt(input$m), w = if ("W" %in% n) opt(input$w), z = if ("Z" %in% n) opt(input$z),
+            v = if ("V" %in% n) opt(input$v), q = if ("Q" %in% n) opt(input$q),
+            mcx = if (d$model != 74 && !is.null(input$mcx)) input$mcx else "none",
+            mcw = if ("W" %in% n && !is.null(input$mcw)) input$mcw else "none",
             cov = opt(input$cov), cov_in = input$cov_in, center = input$center, probe = input$probe,
             w_values = if (input$probe == "values" && "W" %in% n) nums(input$w_values),
             z_values = if (input$probe == "values" && "Z" %in% n) nums(input$z_values),
+            v_values = if (input$probe == "values" && "V" %in% n) nums(input$v_values),
+            q_values = if (input$probe == "values" && "Q" %in% n) nums(input$q_values),
             se_type = input$se, nboot = max(0L, as.integer(input$nboot)), boot_ci = input$boot_ci,
             alpha = as.numeric(input$conf), seed = input$seed, jn = isTRUE(input$jn), contrast = isTRUE(input$contrast),
             total = isTRUE(input$total), progress = function(f) shiny::setProgress(f))
@@ -134,14 +147,26 @@ mod_process_server <- function(id, state) {
       DT::datatable(tb[[input$table]], rownames = FALSE, style = "auto", class = "table table-sm table-hover",
                     options = list(pageLength = 25, dom = "tip", scrollX = TRUE))
     })
+    plot_types <- shiny::reactive({ shiny::req(res()); pl_process_plot_types(res()) })
     output$plot_card <- shiny::renderUI({
-      r <- res(); shiny::req(r, !is.null(r$plot_data))
-      bslib::card(bslib::card_header("Interaction plots (other variables at their means)"), shiny::plotOutput(ns("plot"), height = "380px"))
+      pt <- plot_types()
+      bslib::card(full_screen = TRUE,
+        bslib::card_header(class = "d-flex gap-2 align-items-center", "Plots",
+          shiny::div(class = "flex-grow-1", shiny::selectInput(ns("plot_id"), NULL, stats::setNames(pt$id, pt$label),
+                                                             selected = shiny::isolate(input$plot_id), width = "100%")),
+          shiny::downloadButton(ns("plot_png"), "PNG", class = "btn-outline-primary btn-sm"),
+          shiny::downloadButton(ns("plot_svg"), "SVG", class = "btn-outline-primary btn-sm")),
+        shiny::plotOutput(ns("plot"), height = "460px"))
     })
+    cur_plot <- shiny::reactive({ pt <- plot_types(); if (isTRUE(input$plot_id %in% pt$id)) input$plot_id else pt$id[1] })
     output$plot <- shiny::renderPlot({
-      r <- res(); shiny::req(r, !is.null(r$plot_data))
-      with_theme(state, process_plot(r$plot_data))
+      r <- res(); shiny::req(r)
+      with_theme(state, pl_process_plot(r, cur_plot()))
     })
+    output$plot_png <- shiny::downloadHandler(function() sprintf("process-model-%s-%s.png", res()$model, gsub(":", "-", cur_plot())),
+      function(file) { grDevices::png(file, 1600, 1100, res = 180); on.exit(grDevices::dev.off()); pl_process_plot(res(), cur_plot()) })
+    output$plot_svg <- shiny::downloadHandler(function() sprintf("process-model-%s-%s.svg", res()$model, gsub(":", "-", cur_plot())),
+      function(file) { grDevices::svg(file, 9, 6.2); on.exit(grDevices::dev.off()); pl_process_plot(res(), cur_plot()) })
     output$xlsx <- shiny::downloadHandler(function() sprintf("process-model-%s.xlsx", res()$model),
                                           function(file) pl_export_excel(tables(), file))
     output$html <- shiny::downloadHandler(function() sprintf("process-model-%s.html", res()$model),
@@ -149,20 +174,5 @@ mod_process_server <- function(id, state) {
   })
 }
 
-# one panel per moderated link: predicted outcome against the focal
-# predictor, one line per moderator combination
-process_plot <- function(pd) {
-  keys <- unique(pd[c("outcome", "focal")])
-  op <- graphics::par(mfrow = c(1, nrow(keys)), mar = c(4.5, 4.5, 2.5, 1)); on.exit(graphics::par(op))
-  cols <- c("#0f766e", "#b45309", "#1d4ed8", "#be123c", "#6d28d9", "#15803d", "#334155", "#0369a1", "#ca8a04")
-  for (i in seq_len(nrow(keys))) {
-    d <- pd[pd$outcome == keys$outcome[i] & pd$focal == keys$focal[i], ]
-    gs <- unique(d$moderators)
-    graphics::plot(range(d$focal_value), range(d$predicted), type = "n", xlab = keys$focal[i], ylab = keys$outcome[i],
-                   main = sprintf("%s on %s", keys$focal[i], keys$outcome[i]))
-    for (j in seq_along(gs)) { s <- d[d$moderators == gs[j], ]; s <- s[order(s$focal_value), ]
-      graphics::lines(s$focal_value, s$predicted, col = cols[(j - 1) %% length(cols) + 1], lwd = 2, lty = (j - 1) %% 3 + 1) }
-    graphics::legend("topleft", legend = gs, col = cols[(seq_along(gs) - 1) %% length(cols) + 1], lwd = 2,
-                     lty = (seq_along(gs) - 1) %% 3 + 1, bty = "n", cex = 0.8)
-  }
-}
+mc_choices <- function() c("No" = "none", "Yes, indicator coding" = "indicator", "Yes, sequential coding" = "sequential",
+                           "Yes, Helmert coding" = "helmert", "Yes, effect coding" = "effect")

@@ -130,16 +130,18 @@ The installer is built on GitHub Actions by `.github/workflows/windows-installer
 
 ## PROCESS tab (Hayes models by number)
 
-The **PROCESS** tab runs Hayes' conditional process models by number on observed variables: data columns, or the mean of a construct's indicators ("COMP (mean)"). Pick the model, then X, Y, the mediators, W, Z and covariates (`pl_process_model()`; `pl_process_models()` lists the models).
+The **PROCESS** tab runs Hayes' conditional process models by number on observed variables: data columns, or the mean of a construct's indicators ("COMP (mean)"). Pick the model, then X, Y, the mediators, the moderators (W, Z, and V, Q for the retired models) and covariates (`pl_process_model()`; `pl_process_models()` lists the models).
 
-- Models 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 21, 58 and 59. Models 4-59 take up to 10 parallel mediators; model 6 takes 2 to 6 serial mediators. Three-way interactions (W*Z) include all lower-order terms.
-- Covariates are in every equation, only the mediator equations or only the Y equation, and are not reported as effects.
-- For each equation: coefficients with classic or HC0-HC4 standard errors, t, p and CI; R, R2, MSE and F; R2-change tests of the highest-order interactions.
-- Conditional effects of the focal predictor at the 16th/50th/84th percentiles, mean and +/- 1 SD, or values you enter (a dichotomous moderator at its two values), and the Johnson-Neyman region of significance with its table.
-- Direct (or conditional direct) effect; indirect (or conditional indirect) effects through each mediator and each serial chain; total indirect effect, pairwise contrasts and standardised indirect effects for unmoderated models; total effect of X; index of moderated mediation (partial indices for two moderators; index of moderated moderated mediation and conditional indices for three-way models). Percentile or bias-corrected bootstrap intervals; 90/95/99% confidence.
-- Optional mean centring (all variables that form products, or only continuous ones), interaction plots and the data to draw them, Excel and HTML export.
+- **Models 1 to 76.** Each model is built from Hayes' equation template, so every model in PROCESS 4/5 up to 76 is there (1-22, 28, 29, 58-73, 75, 76), plus the ones Hayes retired: 23-27 and 30-57 (third and fourth moderators V and Q) and **model 74** (X moderates M -> Y; indirect effects are conditional on X, the direct effect on M). Up to 10 parallel mediators; model 6 takes 2 to 6 serial mediators.
+- **Multicategorical X or W** with indicator, sequential, Helmert or effect coding (PROCESS `mcx`/`mcw` 1-4), up to 10 categories: coding table, relative (conditional) direct, indirect and total effects per code, omnibus tests, tests of equality of conditional means with the estimated conditional means, joint interaction tests, conditional effects at every category of W, and indices of moderated mediation per code.
+- For each equation: coefficients with classic or HC0-HC4 standard errors; R, R2, MSE and F; R2-change and F tests of the highest-order interactions (jointly as BOTH when a predictor has two); tests of the conditional two-way interaction at values of the third variable.
+- Conditional effects at the 16th/50th/84th percentiles, mean and +/- 1 SD, or values you enter (a dichotomous moderator at its two values), and the Johnson-Neyman region with its table.
+- Direct, indirect, total indirect and total effects; pairwise contrasts of specific indirect effects and of conditional indirect effects; completely (or partially) standardised effects; index of moderated mediation, partial indices, the index of moderated moderated mediation and conditional indices. Percentile or bias-corrected bootstrap intervals; 90/95/99% confidence.
+- **Plots** (`pl_process_plot_types()`, `pl_process_plot()`), each downloadable as PNG or SVG: conceptual diagram with the coefficients, interaction plots (categories of X on the axis), Johnson-Neyman plots with the confidence band and the significant region shaded, conditional indirect effects across a moderator with a bootstrap band, and bootstrap distributions of the indirect effects and indices.
 
-Checked against `lm()` (coefficients, standard errors, R2, F and nested-model tests), hand-computed conditional effects and indices, the Johnson-Neyman boundaries (p = alpha exactly) and the model-based PROCESS analysis on the Calculate tab (identical indirect effects and bootstrap intervals with the same seed). Not covered yet: models 13, 20, 22 and the remaining numbers (22-92 apart from 58 and 59), multicategorical X or W, and moderation of a path by X itself (model 74).
+Checked against the PROCESS for R 5.0 output for all 42 published models and 22 multicategorical runs (data and output from pyprocessmacro's test suite, MIT licence): coefficients, HC3 standard errors, R2, F, interaction tests, conditional, direct and total effects, equality tests, conditional means and the indirect effects and indices match to 6 decimals; bootstrap SEs agree within resampling error. Also checked against `lm()` and the model-based PROCESS analysis on the Calculate tab. Not covered: models 80-92 and a dichotomous Y (logistic).
+
+![PROCESS plots](docs/process-plots.png)
 
 ## Requirements
 
