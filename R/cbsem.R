@@ -125,9 +125,25 @@ pl_cbsem <- function(spec, data, settings = pl_settings(), cfa = FALSE,
     m <- lavaan::modindices(fit, sort. = TRUE, maximum.number = 20)
     data.frame(lhs = m$lhs, op = m$op, rhs = m$rhs, mi = m$mi, epc = m$epc, sepc_all = m$sepc.all)
   }, error = function(e) NULL)
+  effects <- NULL
+  if (!cfa) {
+    Es <- spec_edges(spec); sf <- cbsem_safe(spec)
+    sname <- function(v) ifelse(v %in% names(sf), sf[v], v)
+    Es$from <- sname(Es$from); Es$to <- sname(Es$to); Es$label <- sprintf("pl_b%d", seq_len(nrow(Es)))
+    meta <- cbsem_effect_defs(Es)$meta
+    if (!is.null(meta)) {
+      dp <- pe[pe$op == ":=", ]
+      j <- match(meta$name, dp$lhs)
+      effects <- nice(pick(data.frame(meta[c("effect", "path", "from", "to")], dp[j, est_cols]),
+                           c("effect", "path", "from", "to", est_cols)))
+      effects <- effects[order(match(effects$effect, c("Specific indirect", "Total indirect", "Total"))), ]
+      rownames(effects) <- NULL
+      for (k in names(sf)) effects$path <- gsub(sf[[k]], k, effects$path, fixed = TRUE)
+    }
+  }
   slopes <- cbsem_simple_slopes(spec, paths, fit, pi)
   out <- structure(list(paths = paths, loadings = loadings, covariances = covs, variances = variances, r2 = r2, fit = fitm,
-                 reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot,
+                 reliability = rel, fornell_larcker = fl, latent_cor = lvcor, total_effects = tot, effects = effects,
                  modindices = mi, diagnostics = cbsem_diagnostics(fit, spec), syntax = syntax, estimator = estimator, missing = missing, cfa = cfa,
                  se = se, nboot = if (se == "bootstrap") nboot, n = lavaan::lavInspect(fit, "nobs"),
                  simple_slopes = slopes, interaction = if (length(pi$items)) list(method = interaction, pairs = pairs),
@@ -253,7 +269,9 @@ cbsem_syntax <- function(spec, cfa = FALSE, pi = NULL) {
     E <- spec_edges(spec)
     sname <- function(v) ifelse(v %in% names(safe), safe[v], v)
     E$from <- sname(E$from); E$to <- sname(E$to)
-    for (t in unique(E$to)) lines <- c(lines, sprintf("%s ~ %s", t, paste(E$from[E$to == t], collapse = " + ")))
+    E$label <- sprintf("pl_b%d", seq_len(nrow(E)))
+    for (t in unique(E$to)) lines <- c(lines, sprintf("%s ~ %s", t, paste0(E$label[E$to == t], "*", E$from[E$to == t], collapse = " + ")))
+    lines <- c(lines, cbsem_effect_defs(E)$syntax)
     # residual centring makes the interaction orthogonal to its exogenous components
     if (!is.null(pi) && identical(pi$method, "rca")) for (it in spec$interactions)
       for (comp in c(it$iv, it$moderator)) if (!comp %in% E$to) lines <- c(lines, sprintf("%s ~~ 0*%s", safe[[it$name]], comp))
@@ -265,6 +283,49 @@ cbsem_syntax <- function(spec, cfa = FALSE, pi = NULL) {
     }
   }
   paste(lines, collapse = "\n")
+}
+
+# Indirect and total effects as lavaan defined parameters (:=), so that
+# lavaan's standard errors (delta method) or bootstrap (percentile CIs)
+# cover them. E: structural edges with from, to and label (safe names).
+# Specific indirect effects are all directed paths of two or more steps.
+cbsem_effect_defs <- function(E, max_paths = 500) {
+  empty <- list(syntax = character(), meta = NULL)
+  if (!nrow(E)) return(empty)
+  paths <- list()
+  walk <- function(node, trail, labs) {
+    out <- E[E$from == node, ]
+    for (r in seq_len(nrow(out))) {
+      nx <- out$to[r]; if (nx %in% trail) next
+      t2 <- c(trail, nx); l2 <- c(labs, out$label[r])
+      if (length(l2) >= 2 && length(paths) < max_paths) paths[[length(paths) + 1]] <<- list(nodes = t2, labels = l2)
+      walk(nx, t2, l2)
+    }
+  }
+  for (n in unique(E$from)) walk(n, n, character())
+  meta <- list(); syn <- character()
+  for (i in seq_along(paths)) {
+    p <- paths[[i]]; nm <- sprintf("pl_ind%d", i)
+    syn <- c(syn, sprintf("%s := %s", nm, paste(p$labels, collapse = "*")))
+    meta[[length(meta) + 1]] <- data.frame(effect = "Specific indirect", path = paste(p$nodes, collapse = " -> "),
+                                           from = p$nodes[1], to = p$nodes[length(p$nodes)], name = nm, stringsAsFactors = FALSE)
+  }
+  ind <- if (length(meta)) do.call(rbind, meta) else NULL
+  pairs <- unique(rbind(E[c("from", "to")], if (!is.null(ind)) ind[c("from", "to")]))
+  for (r in seq_len(nrow(pairs))) {
+    f <- pairs$from[r]; t <- pairs$to[r]
+    dl <- E$label[E$from == f & E$to == t]
+    il <- if (!is.null(ind)) ind$name[ind$from == f & ind$to == t] else character()
+    if (length(il)) {
+      nm <- sprintf("pl_tind%d", r)
+      syn <- c(syn, sprintf("%s := %s", nm, paste(il, collapse = " + ")))
+      meta[[length(meta) + 1]] <- data.frame(effect = "Total indirect", path = paste(f, "->", t), from = f, to = t, name = nm)
+    }
+    nm <- sprintf("pl_tot%d", r)
+    syn <- c(syn, sprintf("%s := %s", nm, paste(c(dl, il), collapse = " + ")))
+    meta[[length(meta) + 1]] <- data.frame(effect = "Total", path = paste(f, "->", t), from = f, to = t, name = nm)
+  }
+  list(syntax = syn, meta = do.call(rbind, meta))
 }
 
 # Cronbach's alpha, composite reliability (rho_c) and AVE of the

@@ -34,7 +34,7 @@ test_that("product indicators are centred as specified and share-indicator resid
   syn <- pathlab:::cbsem_syntax(sim_spec, FALSE, dc)
   # products sharing an indicator: 4 * choose(3, 2) + 3 * choose(4, 2)
   expect_equal(length(gregexpr("_x_z[0-9] ~~ ", syn)[[1]]), 30)
-  expect_match(syn, "Y ~ X + Z + X_x_Z", fixed = TRUE)
+  expect_match(syn, "Y ~ pl_b[0-9]+\\*X \\+ pl_b[0-9]+\\*Z \\+ pl_b[0-9]+\\*X_x_Z")
   mt <- pathlab:::cbsem_products(sim_spec, X, "dblcent", "matched")
   expect_equal(names(mt$data), c("x1_x_z1", "x2_x_z2", "x3_x_z3"))
   expect_null(mt$share[["X_x_Z"]])

@@ -212,6 +212,14 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[[paste0(lab, ": loadings")]] <- r(ci(cbsem$loadings))
     if (nrow(cbsem$r2)) tables[[paste0(lab, ": R-square")]] <- r(cbsem$r2)
     if (!is.null(cbsem$total_effects)) tables[[paste0(lab, ": total effects (standardized)")]] <- r(cbsem$total_effects)
+    if (!is.null(cbsem$effects) && nrow(cbsem$effects)) {
+      ef <- cbsem$effects; ef$from <- NULL; ef$to <- NULL
+      how <- if (identical(cbsem$se, "bootstrap")) sprintf("bootstrap, %d subsamples", cbsem$nboot) else "delta method"
+      for (ty in c("Specific indirect", "Total indirect", "Total")) {
+        d <- ef[ef$effect == ty, setdiff(names(ef), "effect")]
+        if (nrow(d)) tables[[sprintf("%s: %s effects (%s)", lab, tolower(ty), how)]] <- r(ci(d))
+      }
+    }
     tables[[paste0(lab, ": reliability and validity")]] <- r(stats::setNames(cbsem$reliability,
       c("construct", "Cronbach's alpha", "composite reliability (rho_c)", "AVE")))
     tables[[paste0(lab, ": Fornell-Larcker")]] <- mat(cbsem$fornell_larcker, "construct")

@@ -147,3 +147,32 @@ test_that("CB-SEM reports error variances (E for indicators, e for disturbances)
   expect_equal(ed$label, sprintf("%.3f", D$std[D$variable == "CUSL"]))
   expect_match(pl_diagram_svg(out$result$spec, out$result), "e2")
 })
+
+test_that("CB-SEM reports specific indirect, total indirect and total effects with bootstrap CIs", {
+  skip_if_not_installed("lavaan")
+  cb <- pl_cbsem(models$simple, corp, set99)
+  ef <- cb$effects
+  p <- function(f, t) cb$paths$estimate[cb$paths$from == f & cb$paths$to == t]
+  si <- ef[ef$effect == "Specific indirect", ]
+  expect_setequal(si$path, c("COMP -> CUSA -> CUSL", "LIKE -> CUSA -> CUSL"))
+  expect_equal(si$estimate[si$path == "LIKE -> CUSA -> CUSL"], p("LIKE", "CUSA") * p("CUSA", "CUSL"), tolerance = 1e-10)
+  tot <- ef[ef$effect == "Total" & ef$from == "LIKE" & ef$to == "CUSL", ]
+  expect_equal(tot$estimate, p("LIKE", "CUSL") + p("LIKE", "CUSA") * p("CUSA", "CUSL"), tolerance = 1e-10)
+  # standardised effects agree with the standardised total-effects matrix
+  te <- cb$total_effects
+  expect_equal(tot$std, te$total[te$from == "LIKE" & te$to == "CUSL"], tolerance = 1e-8)
+  ti <- ef[ef$effect == "Total indirect" & ef$from == "LIKE", ]
+  expect_equal(ti$std, te$indirect[te$from == "LIKE" & te$to == "CUSL"], tolerance = 1e-8)
+  expect_true(all(is.finite(ef$se)))
+  # with bootstrap: percentile intervals from the resamples, same point estimates
+  cbb <- pl_cbsem(models$simple, corp, set99, se = "bootstrap", nboot = 100, seed = 1)
+  expect_equal(cbb$effects$estimate, ef$estimate, tolerance = 1e-8)
+  expect_false(isTRUE(all.equal(cbb$effects$se, ef$se)))
+  expect_true(all(cbb$effects$ci.lower <= cbb$effects$estimate & cbb$effects$estimate <= cbb$effects$ci.upper))
+  tb <- pl_report_tables(pl_estimate(models$simple, corp, set99), cbsem = cbb)
+  expect_true(all(c("CB-SEM: specific indirect effects (bootstrap, 100 subsamples)",
+                    "CB-SEM: total indirect effects (bootstrap, 100 subsamples)",
+                    "CB-SEM: total effects (bootstrap, 100 subsamples)") %in% names(tb)))
+  # CFA has no structural effects
+  expect_null(pl_cbsem(models$simple, corp, set99, cfa = TRUE)$effects)
+})
