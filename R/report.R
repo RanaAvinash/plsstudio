@@ -217,6 +217,8 @@ pl_report_tables <- function(res, boot = NULL, predict = NULL, ipma = NULL, mga 
     tables[[paste0(lab, ": Fornell-Larcker")]] <- mat(cbsem$fornell_larcker, "construct")
     tables[[paste0(lab, ": latent variable correlations")]] <- mat(cbsem$latent_cor, "construct")
     if (nrow(cbsem$covariances)) tables[[paste0(lab, ": latent covariances")]] <- r(ci(cbsem$covariances))
+    if (!is.null(cbsem$variances) && nrow(cbsem$variances))
+      tables[[paste0(lab, ": error variances (E, e)")]] <- r(ci(cbsem$variances))
     if (!is.null(cbsem$modindices)) tables[[paste0(lab, ": modification indices")]] <- r(cbsem$modindices)
     if (!is.null(cbsem$simple_slopes)) tables[[paste0(lab, ": simple slopes")]] <- r(stats::setNames(cbsem$simple_slopes,
       c("interaction", "independent", "moderator", "outcome", "moderator level (SD)", "slope (unstandardized)")))

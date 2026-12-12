@@ -114,9 +114,30 @@ diagram_graph <- function(spec, res = NULL, show_indicators = TRUE, digits = 3) 
       edges <- rbind(edges, ie)
     }
   }
+  # CB-SEM error terms: E for each indicator, e (disturbance) for each
+  # endogenous construct, labelled with the standardised error variance
+  et <- res$error_terms
+  if (!is.null(et) && nrow(et)) {
+    en <- list(); ee <- list()
+    for (r in seq_len(nrow(et))) {
+      tm <- et$term[r]; if (!nzchar(tm) || isTRUE(et$fixed[r])) next  # fixed (single-item) errors are only in the table
+      tgt <- if (startsWith(tm, "E")) paste0("i:", et$variable[r]) else et$variable[r]
+      j <- match(tgt, nodes$id); if (is.na(j)) next
+      if (startsWith(tm, "E")) {
+        own <- nodes$owner[j]; side <- sign(nodes$x[j] - lv$x[lv$id == own][1]); if (!length(side) || side == 0) side <- 1
+        x <- nodes$x[j] + side * 200; y <- nodes$y[j]
+      } else { x <- nodes$x[j]; y <- nodes$y[j] - 175 }
+      en[[length(en) + 1]] <- data.frame(id = paste0("err:", tgt), label = tm, shape = "ellipse",
+                                         group = "Error", x = x, y = y, owner = nodes$owner[j], stringsAsFactors = FALSE)
+      ee[[length(ee) + 1]] <- data.frame(id = paste0("x:", tgt), from = paste0("err:", tgt), to = tgt, arrows = "to", width = 1,
+                                         dashes = FALSE, label = f(et$std[r]), smooth.enabled = FALSE, smooth.type = "curvedCW",
+                                         smooth.roundness = 0.25, stringsAsFactors = FALSE)
+    }
+    if (length(en)) { nodes <- rbind(nodes, do.call(rbind, en)); edges <- rbind(edges, do.call(rbind, ee)) }
+  }
   nodes <- rbind(nodes, notes)
-  big <- !nodes$shape %in% c("box", "text")
-  nodes$font.size <- ifelse(big, 30, ifelse(nodes$group == "Note", 18, 20))
+  big <- !nodes$shape %in% c("box", "text") & nodes$group != "Error"
+  nodes$font.size <- ifelse(big, 30, ifelse(nodes$group == "Note", 18, ifelse(nodes$group == "Error", 16, 20)))
   nodes$margin <- ifelse(big, 14, ifelse(nodes$group == "Note", 10, 6))
   nodes <- diagram_colors(nodes, style)
   # the labels are built as UTF-8 (the R-squared sign); mark them so in any locale
@@ -154,6 +175,7 @@ diagram_colors <- function(nodes, style) {
   plain <- ind & !vapply(nodes$id, function(id) isTRUE(style[[id]]$color %in% names(pal)), TRUE)
   bg[plain] <- "#f8fafc"; bd[plain] <- "#94a3b8"
   bg[note] <- "#fefce8"; bd[note] <- "#ca8a04"
+  err <- nodes$group == "Error"; bg[err] <- "#ffffff"; bd[err] <- "#64748b"
   nodes$color.background <- bg; nodes$color.border <- bd
   nodes$color.highlight.background <- bg; nodes$color.highlight.border <- rep("#0f172a", nrow(nodes))
   nodes

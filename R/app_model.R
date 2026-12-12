@@ -564,6 +564,7 @@ mod_model_server <- function(id, state) {
       s <- spec(); res <- state$result
       same <- inherits(s, "pl_spec") && !is.null(res) && identical(spec_structure_json(res$spec), spec_structure_json(s))
       state$theme
+      if (same) res$error_terms <- NULL  # error terms are drawn on the results diagram, not in the editor
       tryCatch(with_theme(state, diagram_graph(draft, if (same) res else NULL)), error = function(e) NULL)
     })
     shown <- new.env(); shown$nodes <- character(); shown$edges <- character()
