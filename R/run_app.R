@@ -8,6 +8,7 @@ app_ui <- function() {
     bslib::nav_panel("Model", value = "model", mod_model_ui("model")),
     bslib::nav_panel("Calculate", value = "run", mod_run_ui("run")),
     bslib::nav_panel("Results", value = "results", mod_results_ui("results")),
+    bslib::nav_panel("PROCESS", value = "process", mod_process_ui("process")),
     bslib::nav_spacer(),
     bslib::nav_item(shiny::tags$label(class = "visually-hidden", `for` = "theme", "Theme"),
       shiny::tags$select(id = "theme", class = "form-select form-select-sm pl-theme", `aria-label` = "Theme",
@@ -32,6 +33,7 @@ app_server <- function(input, output, session) {
   mod_model_server("model", state)
   mod_run_server("run", state, go_results = function() bslib::nav_select("main", "results", session = session))
   mod_results_server("results", state)
+  mod_process_server("process", state)
 }
 
 app_css <- "

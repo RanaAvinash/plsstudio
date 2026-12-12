@@ -128,6 +128,19 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 
 The installer is built on GitHub Actions by `.github/workflows/windows-installer.yml` (files in `installer/`): it downloads the current R for Windows, installs PathLab and its packages into it, packs it with Inno Setup, installs the result silently and runs `installer/smoke-test.R` (the published reference values, a background bootstrap job and a CB-SEM run). To build one, open the repository's **Actions** tab, choose **Windows installer**, then **Run workflow**; the `.exe` is under **Artifacts** on the finished run. Pushing a tag such as `v0.1.0` also attaches the installer to that GitHub release.
 
+## PROCESS tab (Hayes models by number)
+
+The **PROCESS** tab runs Hayes' conditional process models by number on observed variables: data columns, or the mean of a construct's indicators ("COMP (mean)"). Pick the model, then X, Y, the mediators, W, Z and covariates (`pl_process_model()`; `pl_process_models()` lists the models).
+
+- Models 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 21, 58 and 59. Models 4-59 take up to 10 parallel mediators; model 6 takes 2 to 6 serial mediators. Three-way interactions (W*Z) include all lower-order terms.
+- Covariates are in every equation, only the mediator equations or only the Y equation, and are not reported as effects.
+- For each equation: coefficients with classic or HC0-HC4 standard errors, t, p and CI; R, R2, MSE and F; R2-change tests of the highest-order interactions.
+- Conditional effects of the focal predictor at the 16th/50th/84th percentiles, mean and +/- 1 SD, or values you enter (a dichotomous moderator at its two values), and the Johnson-Neyman region of significance with its table.
+- Direct (or conditional direct) effect; indirect (or conditional indirect) effects through each mediator and each serial chain; total indirect effect, pairwise contrasts and standardised indirect effects for unmoderated models; total effect of X; index of moderated mediation (partial indices for two moderators; index of moderated moderated mediation and conditional indices for three-way models). Percentile or bias-corrected bootstrap intervals; 90/95/99% confidence.
+- Optional mean centring (all variables that form products, or only continuous ones), interaction plots and the data to draw them, Excel and HTML export.
+
+Checked against `lm()` (coefficients, standard errors, R2, F and nested-model tests), hand-computed conditional effects and indices, the Johnson-Neyman boundaries (p = alpha exactly) and the model-based PROCESS analysis on the Calculate tab (identical indirect effects and bootstrap intervals with the same seed). Not covered yet: models 13, 20, 22 and the remaining numbers (22-92 apart from 58 and 59), multicategorical X or W, and moderation of a path by X itself (model 74).
+
 ## Requirements
 
 R 4.2 or later; seminr 2.6.0, seminrExtras, cSEM 0.7.1, lavaan, jsonlite, testthat, shiny, bslib.
