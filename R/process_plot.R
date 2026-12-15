@@ -222,14 +222,30 @@ proc_plot_model <- function(x) {
   pos <- list(X = c(hw + 0.005, 0.42), Y = c(1 - hw - 0.005, 0.42))
   k <- length(Ms)
   lo <- pos$X[1] + 2 * hw; hi <- pos$Y[1] - 2 * hw
-  if (k) for (i in seq_len(k)) pos[[Ms[i]]] <- if (it$serial) c(lo + (hi - lo) * (i - 1) / max(1, k - 1), if (i %% 2) 0.88 - hh else 0.64)
+  if (!is.null(it$edges)) {
+    # with no moderator below, X and Y sit low so that X's arrows pass under the first column
+    if (!length(modv)) pos$X[2] <- pos$Y[2] <- hh + 0.08
+    # mediators in columns by their causal depth, stacked within a column
+    depth <- stats::setNames(rep(1, k), Ms)
+    for (r in seq_len(k)) for (e in it$edges) if (e[1] %in% Ms && e[2] %in% Ms) depth[[e[2]]] <- max(depth[[e[2]]], depth[[e[1]]] + 1)
+    nd <- max(depth)
+    for (d in seq_len(nd)) {
+      col <- Ms[depth == d]; xc <- if (nd == 1) 0.5 else lo + (hi - lo) * (d - 1) / (nd - 1)
+      # stagger a stacked column so that arrows into upper boxes pass beside the lower ones
+      sh <- if (length(col) > 1) 0.8 * hw * (seq_along(col) - (length(col) + 1) / 2) * (if (d == 1) -1 else 1) else rep(0, length(col))
+      for (i in seq_along(col)) pos[[col[i]]] <- c(xc + sh[i], if (length(col) == 1) (if (d %% 2) 0.88 - hh else 0.66) else
+        0.6 + (0.94 - hh - 0.6) * (i - 1) / (length(col) - 1))
+    }
+  } else if (k) for (i in seq_len(k)) pos[[Ms[i]]] <- if (it$serial) c(lo + (hi - lo) * (i - 1) / max(1, k - 1), if (i %% 2) 0.88 - hh else 0.64)
     else c(0.5, if (k == 1) 0.84 - hh else 0.6 + (0.94 - hh - 0.6) * (i - 1) / (k - 1))
   # edges among X, mediators and Y
   edges <- list()
-  for (mi in Ms) edges[[length(edges) + 1]] <- c("X", mi)
-  if (it$serial) for (i in seq_len(k)) for (j in seq_len(k)) if (j > i) edges[[length(edges) + 1]] <- c(Ms[i], Ms[j])
-  for (mi in Ms) edges[[length(edges) + 1]] <- c(mi, "Y")
-  edges[[length(edges) + 1]] <- c("X", "Y")
+  if (!is.null(it$edges)) edges <- it$edges else {
+    for (mi in Ms) edges[[length(edges) + 1]] <- c("X", mi)
+    if (it$serial) for (i in seq_len(k)) for (j in seq_len(k)) if (j > i) edges[[length(edges) + 1]] <- c(Ms[i], Ms[j])
+    for (mi in Ms) edges[[length(edges) + 1]] <- c(mi, "Y")
+    edges[[length(edges) + 1]] <- c("X", "Y")
+  }
   ekey <- vapply(edges, paste, "", collapse = ">")
   mid <- function(e) (pos[[e[1]]] + pos[[e[2]]]) / 2
   # moderators: below, near the links they moderate
@@ -309,7 +325,25 @@ proc_plot_diag <- function(x, i) {
 }
 
 # links of a PROCESS template with k mediators: list(o, focal, vars)
+# paths (from, to) among X, the mediators and Y of a model with one equation per mediator
+proc_graph_edges <- function(spec, Ms) {
+  out <- list()
+  for (o in c(Ms, "Y")) for (f in intersect(c("X", Ms), spec[[o]])) out[[length(out) + 1]] <- c(f, o)
+  out
+}
+
 proc_template_links <- function(tp, Ms) {
+  if (!is.null(tp$eq)) {
+    spec <- tp$eq(length(Ms)); links <- list()
+    for (o in c(Ms, "Y")) {
+      pp <- strsplit(spec[[o]][grepl("*", spec[[o]], fixed = TRUE)], "*", fixed = TRUE)
+      for (f in intersect(c("X", Ms), spec[[o]])) {
+        v <- unique(unlist(lapply(Filter(function(p) f %in% p, pp), setdiff, f)))
+        if (length(v)) links[[length(links) + 1]] <- list(o = o, focal = f, vars = v)
+      }
+    }
+    return(links)
+  }
   prods <- function(tt) strsplit(tt[grepl("*", tt, fixed = TRUE)], "*", fixed = TRUE)
   others <- function(pp, f) unique(unlist(lapply(Filter(function(p) f %in% p, pp), setdiff, f)))
   links <- list()
@@ -346,6 +380,10 @@ pl_process_equations <- function(model, m = NULL, labels = list()) {
   expand <- function(tt, mi) unlist(lapply(tt, function(t) {
     if (grepl("(^|\\*)M(\\*|$)", t)) vapply(if (is.na(mi)) Ms else mi, function(x) gsub("(^|\\*)M(\\*|$)", paste0("\\1", x, "\\2"), t), "") else t }))
   out <- character()
+  if (!is.null(tp$eq)) {
+    spec <- tp$eq(length(Ms))
+    return(vapply(c(Ms, "Y"), function(o) sprintf("%s = constant + %s", rn[[o]], paste(vapply(spec[[o]], nm, ""), collapse = " + ")), "", USE.NAMES = FALSE))
+  }
   for (i in seq_along(Ms)) {
     tt <- c(tp$m, if (pv$internal$serial && i > 1) Ms[seq_len(i - 1)])
     out <- c(out, sprintf("%s = constant + %s", rn[[Ms[i]]], paste(vapply(expand(tt, NA), nm, ""), collapse = " + ")))
@@ -356,9 +394,13 @@ pl_process_equations <- function(model, m = NULL, labels = list()) {
 proc_preview_obj <- function(model, m = NULL, labels = list()) {
   model <- as.integer(model)
   tp <- proc_templates[[as.character(model)]]
-  if (is.null(tp)) stop("PROCESS model ", model, " is not available. Available: 1 to 76.")
+  if (is.null(tp)) stop("PROCESS model ", model, " is not available. Available: 1 to 76 and 80 to 92.")
   mt <- pl_process_models(); def <- mt[mt$model == model, ]
   k <- if (def$mediators == "none") 0L else if (is.numeric(m) && length(m) == 1) as.integer(m) else if (length(m)) length(m) else if (model == 6) 2L else 1L
+  if (!is.null(tp$eq) && !k %in% tp$k) {
+    k <- if (k < min(tp$k)) min(tp$k) else max(tp$k)
+    if (is.character(m)) m <- c(m, paste0("M", seq_len(k))[-seq_along(m)])[seq_len(k)]
+  }
   Ms <- if (k) paste0("M", seq_len(k)) else character()
   mods <- proc_mod_letters(tp)
   lab <- function(L, def) { v <- labels[[L]]; if (length(v) && nzchar(v[1])) v[1] else def }
@@ -367,5 +409,6 @@ proc_preview_obj <- function(model, m = NULL, labels = list()) {
              stats::setNames(vapply(mods, function(L) lab(L, L), ""), mods))
   list(model = model, in_process5 = def$in_process5, roles = roles, equations = NULL,
        internal = list(mediators = Ms, serial = def$mediators == "serial", links = proc_template_links(tp, Ms),
+                       edges = if (!is.null(tp$eq)) proc_graph_edges(tp$eq(k), Ms),
                        xs = "X", mc_vars = character(), realnames = roles, template = tp))
 }

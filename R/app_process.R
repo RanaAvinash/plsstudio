@@ -34,7 +34,7 @@ mod_process_ui <- function(id) {
         shiny::selectInput(ns("mcx"), "X is multicategorical", mc_choices())),
       shiny::selectizeInput(ns("y"), "Y (outcome)", choices = NULL),
       shiny::conditionalPanel("input.model != '1' && input.model != '2' && input.model != '3'", ns = ns,
-        shiny::selectizeInput(ns("m"), "M (mediators, in causal order for model 6)", choices = NULL, multiple = TRUE)),
+        shiny::selectizeInput(ns("m"), "M (mediators, in model order for models 6 and 80-92)", choices = NULL, multiple = TRUE)),
       shiny::uiOutput(ns("wz")),
       shiny::selectizeInput(ns("cov"), "Covariates", choices = NULL, multiple = TRUE),
       shiny::helpText("Variables are data columns; each multi-item construct of the current model is also offered as the mean of its indicators."),
@@ -83,7 +83,8 @@ mod_process_server <- function(id, state) {
     needs <- shiny::reactive({ d <- def(); shiny::req(nrow(d)); if (nzchar(d$moderators)) strsplit(d$moderators, ", ", fixed = TRUE)[[1]] else character() })
     output$model_help <- shiny::renderUI({
       d <- def(); shiny::req(nrow(d))
-      med <- switch(d$mediators, none = "no mediator", parallel = "one or more mediators (in parallel)", serial = "2 to 6 mediators in series")
+      med <- switch(d$mediators, none = "no mediator", parallel = "one or more mediators (in parallel)", serial = "2 to 6 mediators in series",
+                    custom = sprintf("%s mediators, in the order the model numbers them (see the preview)", sub("-", " to ", d$n_mediators)))
       mods <- needs()
       shiny::helpText(sprintf("%s. Needs %s%s.", d$description, med,
                               if (length(mods)) paste0(" and moderator", if (length(mods) > 1) "s " else " ", paste(mods, collapse = ", ")) else ""),

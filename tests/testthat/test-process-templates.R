@@ -66,7 +66,7 @@ test_that("model 74 (X moderates M -> Y) and the retired four-moderator models w
   r57 <- pl_process_model(d, 57, x = "x", y = "y", m = c("m1", "m2"), w = "w", z = "z", v = "v", q = "q", nboot = 20)
   expect_equal(nrow(r57$indirect), 2 * 81)
   expect_error(pl_process_model(d, 57, x = "x", y = "y", m = "m1", w = "w", z = "z", v = "v"), "fourth moderator Q")
-  expect_equal(nrow(pl_process_models()), 76)
+  expect_equal(nrow(pl_process_models()), 89)
 })
 
 test_that("every plot of a PROCESS model draws", {

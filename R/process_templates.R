@@ -81,3 +81,48 @@ proc_templates <- list(
   "74" = list(m = c("X"), y = c("X", "M", "M*X")),
   "75" = list(m = c("X", "W", "Z", "X*Z", "X*W"), y = c("X", "M", "W", "Z", "M*W", "M*Z")),
   "76" = list(m = c("X", "W", "Z", "X*Z", "X*W"), y = c("X", "M", "W", "Z", "X*Z", "X*W", "M*W", "M*Z")))
+
+# Models 80-92 have mediators in parallel and in series (80-82) or two
+# serial mediators with W on chosen paths (83-92), so each equation has its
+# own terms. `eq(k)` gives them for k mediators (M1, M2, ...), and `k` is the
+# number of mediators allowed. Written from Hayes' templates (Appendix A of
+# Hayes, 2022) as set out equation by equation in the Mplus code of Stride,
+# Gardner, Catley and Thomas (figureitout.org.uk, models 80-92).
+proc_serial2 <- function(m1, m2, y) function(k) list(M1 = m1, M2 = m2, Y = y)
+proc_templates_mixed <- list(
+  "80" = list(k = 3:6, eq = function(k) {
+    first <- paste0("M", seq_len(k - 1))
+    c(stats::setNames(rep(list("X"), k - 1), first), stats::setNames(list(c("X", first)), paste0("M", k)),
+      list(Y = c("X", paste0("M", seq_len(k)))))
+  }, describe = "Parallel mediators M1 ... Mk-1, all feeding a final mediator Mk"),
+  "81" = list(k = 3:6, eq = function(k) {
+    rest <- paste0("M", 2:k)
+    c(list(M1 = "X"), stats::setNames(rep(list(c("X", "M1")), k - 1), rest), list(Y = c("X", paste0("M", seq_len(k)))))
+  }, describe = "A first mediator M1 feeding parallel mediators M2 ... Mk"),
+  "82" = list(k = 4L, eq = function(k) list(M1 = "X", M2 = "X", M3 = c("X", "M1"), M4 = c("X", "M2"), Y = c("X", "M1", "M2", "M3", "M4")),
+    describe = "Two serial chains in parallel: M1 -> M3 and M2 -> M4"),
+  "83" = list(k = 2L, eq = proc_serial2(c("X", "W", "X*W"), c("X", "M1"), c("X", "M1", "M2")),
+    describe = "Moderated serial mediation: W on X -> M1"),
+  "84" = list(k = 2L, eq = proc_serial2(c("X", "W", "X*W"), c("X", "M1", "W", "X*W"), c("X", "M1", "M2")),
+    describe = "Moderated serial mediation: W on X -> M1 and X -> M2"),
+  "85" = list(k = 2L, eq = proc_serial2(c("X", "W", "X*W"), c("X", "M1", "W", "X*W"), c("X", "M1", "M2", "W", "X*W")),
+    describe = "Moderated serial mediation: W on X -> M1, X -> M2 and X -> Y"),
+  "86" = list(k = 2L, eq = proc_serial2(c("X", "W", "X*W"), c("X", "M1"), c("X", "M1", "M2", "W", "X*W")),
+    describe = "Moderated serial mediation: W on X -> M1 and X -> Y"),
+  "87" = list(k = 2L, eq = proc_serial2("X", c("X", "M1"), c("X", "M1", "M2", "W", "M2*W")),
+    describe = "Moderated serial mediation: W on M2 -> Y"),
+  "88" = list(k = 2L, eq = proc_serial2("X", c("X", "M1"), c("X", "M1", "M2", "W", "M1*W", "M2*W")),
+    describe = "Moderated serial mediation: W on M1 -> Y and M2 -> Y"),
+  "89" = list(k = 2L, eq = proc_serial2("X", c("X", "M1"), c("X", "M1", "M2", "W", "M1*W", "M2*W", "X*W")),
+    describe = "Moderated serial mediation: W on M1 -> Y, M2 -> Y and X -> Y"),
+  "90" = list(k = 2L, eq = proc_serial2("X", c("X", "M1"), c("X", "M1", "M2", "W", "M2*W", "X*W")),
+    describe = "Moderated serial mediation: W on M2 -> Y and X -> Y"),
+  "91" = list(k = 2L, eq = proc_serial2("X", c("X", "M1", "W", "M1*W"), c("X", "M1", "M2")),
+    describe = "Moderated serial mediation: W on M1 -> M2"),
+  "92" = list(k = 2L, eq = proc_serial2(c("X", "W", "X*W"), c("X", "M1", "W", "X*W", "M1*W"), c("X", "M1", "M2", "W", "M1*W", "M2*W", "X*W")),
+    describe = "Moderated serial mediation: W on every path"))
+proc_templates <- c(proc_templates, lapply(proc_templates_mixed, function(t) {
+  e <- t$eq(min(t$k))
+  t$m <- unique(unlist(e[names(e) != "Y"])); t$y <- e$Y
+  t
+}))
