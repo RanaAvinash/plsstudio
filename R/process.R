@@ -1,16 +1,20 @@
 #' PROCESS models by number (Hayes)
 #'
 #' The models of Hayes' PROCESS macro that `pl_process_model()` estimates:
-#' models 1 to 76. `in_process5` is FALSE for the models Hayes retired
-#' (23-27 and 30-57 in PROCESS 3, which need a third and fourth moderator V
-#' and Q, and 74 in PROCESS 4); they are estimated from his original
-#' templates. `mediators` is "none", "parallel" (1 to 10) or "serial"
-#' (model 6, 2 to 6); `moderators` lists the moderators the model needs.
+#' models 1 to 76 and 80 to 92. `in_process5` is FALSE for the models Hayes
+#' retired (23-27 and 30-57 in PROCESS 3, which need a third and fourth
+#' moderator V and Q, and 74 in PROCESS 4); they are estimated from his
+#' original templates. `mediators` is "none", "parallel" (1 to 10), "serial"
+#' (model 6, 2 to 6) or "custom" (models 80-92, where each mediator has its
+#' own equation); `n_mediators` gives how many mediators the model takes and
+#' `moderators` lists the moderators it needs.
 pl_process_models <- function() {
   ids <- as.integer(names(proc_templates))
   do.call(rbind, lapply(ids, function(k) {
     tp <- proc_templates[[as.character(k)]]
-    data.frame(model = k, mediators = if (!length(tp$m)) "none" else if (k == 6) "serial" else "parallel",
+    med <- if (!length(tp$m)) "none" else if (!is.null(tp$eq)) "custom" else if (k == 6) "serial" else "parallel"
+    nk <- switch(med, none = "0", parallel = "1-10", serial = "2-6", custom = if (length(tp$k) > 1) sprintf("%d-%d", min(tp$k), max(tp$k)) else as.character(tp$k))
+    data.frame(model = k, mediators = med, n_mediators = nk,
                moderators = paste(proc_mod_letters(tp), collapse = ", "), description = proc_describe(k, tp),
                in_process5 = !k %in% c(23:27, 30:57, 74), stringsAsFactors = FALSE)
   }))
@@ -31,6 +35,7 @@ proc_mods_on <- function(terms, focal) {
 }
 
 proc_describe <- function(k, tp) {
+  if (!is.null(tp$describe)) return(tp$describe)
   if (k == 74) return("Mediation with X moderating M -> Y (X x M interaction)")
   med <- length(tp$m) > 0
   xy <- proc_mods_on(tp$y, "X")
@@ -156,13 +161,15 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
   se_type <- match.arg(se_type); boot_ci <- match.arg(boot_ci); mcx <- match.arg(mcx); mcw <- match.arg(mcw)
   model <- as.integer(model)
   tp <- proc_templates[[as.character(model)]]
-  if (is.null(tp)) stop("PROCESS model ", model, " is not available. Available: 1 to 76.")
+  if (is.null(tp)) stop("PROCESS model ", model, " is not available. Available: 1 to 76 and 80 to 92.")
   mt <- pl_process_models(); def <- mt[mt$model == model, ]
   need <- proc_mod_letters(tp)
   if (def$mediators == "none" && length(m)) stop("Model ", model, " has no mediators.")
   if (def$mediators != "none" && !length(m)) stop("Model ", model, " needs at least one mediator.")
   if (def$mediators == "serial" && !length(m) %in% 2:6) stop("Model 6 needs 2 to 6 mediators.")
   if (def$mediators == "parallel" && length(m) > 10) stop("At most 10 mediators.")
+  if (def$mediators == "custom" && !length(m) %in% tp$k)
+    stop("Model ", model, " needs ", def$n_mediators, " mediators (it has ", length(m), "), in the order the model numbers them.")
   given <- list(W = w, Z = z, V = v, Q = q)
   nm_long <- c(W = "a moderator W", Z = "a second moderator Z", V = "a third moderator V", Q = "a fourth moderator Q")
   for (L in need) if (!length(given[[L]])) stop("Model ", model, " needs ", nm_long[[L]], ".")
@@ -233,11 +240,12 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
   }
   addcov <- function(d, yes) if (yes && length(Cs)) rbind(d, data.frame(term = Cs, tmpl = Cs, order = 1, stringsAsFactors = FALSE)) else d
   eqs <- list()
-  for (i in seq_along(Ms)) {
+  if (!is.null(tp$eq)) { spec <- tp$eq(length(Ms)); for (i in seq_along(Ms)) eqs[[Ms[i]]] <- addcov(build(spec[[Ms[i]]], NA), cov_in != "y") }
+  else for (i in seq_along(Ms)) {
     prev <- if (def$mediators == "serial" && i > 1) Ms[seq_len(i - 1)] else character()
     eqs[[Ms[i]]] <- addcov(build(tp$m, NA, prev), cov_in != "y")
   }
-  eqs[["Y"]] <- addcov(build(tp$y, Ms), cov_in != "m" || !length(Ms))
+  eqs[["Y"]] <- addcov(if (!is.null(tp$eq)) build(spec$Y, NA) else build(tp$y, Ms), cov_in != "m" || !length(Ms))
   syms_of <- function(t) strsplit(t, ":", fixed = TRUE)[[1]]
   # ---- centring of the variables that form products (not the codes of a multicategorical variable)
   prodsyms <- unique(unlist(lapply(eqs, function(e) unlist(lapply(e$term[e$order > 1], syms_of)))))
@@ -461,7 +469,16 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
   # ---- indirect effects: sources (codes of X) x mediator chains
   paths <- list()
   if (length(Ms)) {
-    if (def$mediators == "serial") {
+    if (def$mediators == "custom") {
+      # every route from X to Y through the mediators, following each equation's predictors
+      walk <- function(pth) {
+        last <- pth[length(pth)]
+        for (mj in Ms) if (last %in% eqs[[mj]]$term[eqs[[mj]]$order == 1]) walk(c(pth, mj))
+        if (last %in% eqs[["Y"]]$term) paths[[length(paths) + 1]] <<- pth
+      }
+      for (mi in Ms) if (any(xs %in% eqs[[mi]]$term)) walk(mi)
+      paths <- paths[order(lengths(paths))]
+    } else if (def$mediators == "serial") {
       for (k in seq_along(Ms)) for (s in utils::combn(Ms, k, simplify = FALSE)) paths[[length(paths) + 1]] <- s
     } else for (mi in Ms) paths[[length(paths) + 1]] <- mi
   }
@@ -620,6 +637,7 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
                                  ranges = lapply(D[num_sym], range), dich = vapply(D[num_sym], dich, TRUE),
                                  realnames = stats::setNames(realname(c(names(roles), xs, ws)), c(names(roles), xs, ws)),
                                  jn = jn_info, links = links_mod, mediators = Ms, xs = xs, ws = ws, serial = def$mediators == "serial",
+                                 edges = if (!is.null(tp$eq)) proc_graph_edges(tp$eq(length(Ms)), Ms),
                                  template = tp, mc_vars = mc_vars, diagnostics = checks$diag)),
             class = "pl_process_model")
 }

@@ -110,7 +110,7 @@ test_that("options: HC standard errors, centring, probe values, covariate placem
   d$y[1:5] <- -99
   rm <- pl_process_model(d, 4, x = "x", y = "y", m = "m1", missing_value = -99, nboot = 0)
   expect_equal(rm$n_dropped, 5)
-  expect_error(pl_process_model(d, 80, x = "x", y = "y", m = "m1", w = "w"), "not available")
+  expect_error(pl_process_model(d, 79, x = "x", y = "y", m = "m1", w = "w"), "not available")
   expect_error(pl_process_model(d, 7, x = "x", y = "y", m = "m1"), "moderator W")
   expect_error(pl_process_model(d, 4, x = "x", y = "x", m = "m1"), "one role")
   tb <- pl_process_tables(pl_process_model(d, 7, x = "x", y = "y", m = "m1", w = "w", nboot = 50))
