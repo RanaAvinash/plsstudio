@@ -162,7 +162,7 @@ mod_process_server <- function(id, state) {
     output$plot <- shiny::renderPlot({
       r <- res(); shiny::req(r)
       with_theme(state, pl_process_plot(r, cur_plot()))
-    })
+    }, res = 96)
     output$plot_png <- shiny::downloadHandler(function() sprintf("process-model-%s-%s.png", res()$model, gsub(":", "-", cur_plot())),
       function(file) { grDevices::png(file, 1600, 1100, res = 180); on.exit(grDevices::dev.off()); pl_process_plot(res(), cur_plot()) })
     output$plot_svg <- shiny::downloadHandler(function() sprintf("process-model-%s-%s.svg", res()$model, gsub(":", "-", cur_plot())),
