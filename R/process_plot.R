@@ -16,6 +16,8 @@ pl_process_plot_types <- function(x) {
   stopifnot(inherits(x, "pl_process_model"))
   it <- x$internal
   out <- list(data.frame(id = "model", label = "Conceptual diagram with coefficients", stringsAsFactors = FALSE))
+  for (i in seq_along(it$diagnostics)) out[[length(out) + 1]] <- data.frame(id = paste0("diag:", i),
+    label = sprintf("Residual diagnostics: %s equation", it$diagnostics[[i]]$outcome))
   for (i in seq_along(it$links)) { l <- it$links[[i]]
     out[[length(out) + 1]] <- data.frame(id = paste0("interaction:", i), label = sprintf("Interaction plot: %s on %s", l$focal_name, l$outcome_name)) }
   for (i in seq_along(it$jn)) { j <- it$jn[[i]]
@@ -63,6 +65,7 @@ pl_process_plot <- function(x, id = "model", ...) {
   kind <- sub(":.*", "", id); i <- suppressWarnings(as.integer(sub("^[^:]*:", "", id)))
   switch(kind,
     model = proc_plot_model(x),
+    diag = proc_plot_diag(x, i),
     interaction = proc_plot_interaction(x, i),
     jn = proc_plot_jn(x, i),
     cie = proc_plot_cie(x, i),
@@ -202,6 +205,7 @@ proc_plot_model <- function(x) {
   stars <- function(p) if (p < .001) "***" else if (p < .01) "**" else if (p < .05) "*" else ""
   coef_of <- function(o, toks) {
     on <- rn[[o]]; want <- sort(unname(vapply(toks, function(t) rn[[t]], "")))
+    if (is.null(eq)) return("")
     r <- eq[eq$outcome == on & vapply(strsplit(eq$term, " x ", fixed = TRUE), function(s) identical(sort(s), want), TRUE), ]
     if (!nrow(r)) "" else sprintf("%.2f%s", r$coef[1], stars(r$p[1]))
   }
@@ -252,20 +256,116 @@ proc_plot_model <- function(x) {
   for (l in it$links) {
     e <- c(l$focal, l$o); if (!paste(e, collapse = ">") %in% ekey) next
     m <- mid(e)
+    # three-way terms: the second moderator points at the first moderator's arrow
+    tt <- if (l$o == "Y") it$template$y else it$template$m
+    fl <- if (l$focal %in% Ms) "M" else l$focal
+    tri <- Filter(function(p) length(p) == 3 && fl %in% p, strsplit(tt, "*", fixed = TRUE))
+    second <- if (length(tri)) setdiff(tri[[1]], fl)[2] else NA
+    first <- if (length(tri)) setdiff(tri[[1]], fl)[1] else NA
     for (v in l$vars) {
       src <- if (v %in% names(pos)) pos[[v]] else next
-      p0 <- clip(src, m)
-      graphics::arrows(p0[1], p0[2], m[1], m[2], length = 0.08, lwd = 1.2, col = "#b45309", lty = if (v %in% c("X", Ms)) 2 else 1)
+      tgt <- if (!is.na(second) && v == second && first %in% names(pos)) (clip(pos[[first]], m) + m) / 2 else m
+      p0 <- clip(src, tgt)
+      graphics::arrows(p0[1], p0[2], tgt[1], tgt[2], length = 0.08, lwd = 1.2, col = "#b45309", lty = if (v %in% c("X", Ms)) 2 else 1)
+      m2 <- m; m <- tgt
       lab <- if (v %in% it$mc_vars || (mcx && l$focal == "X")) "" else coef_of(l$o, c(l$focal, v))
       lbl(p0[1] + (m[1] - p0[1]) * 0.45, p0[2] + (m[2] - p0[2]) * 0.45, lab, "#b45309", 0.72)
+      m <- m2
     }
   }
   for (nm in names(pos)) {
     p <- pos[[nm]]
     graphics::rect(p[1] - hw, p[2] - hh, p[1] + hw, p[2] + hh, col = if (nm %in% modv) "#fef3c7" else "#e0f2f1", border = "grey30")
     graphics::text(p[1], p[2] + hh * 0.25, short(nm), cex = 0.8, font = 2)
-    graphics::text(p[1], p[2] - hh * 0.5, if (nm == "X" && mcx) sprintf("X (%d codes)", length(it$xs)) else nm, cex = 0.65, col = "grey35")
+    sub <- if (nm == "X" && mcx) sprintf("X (%d codes)", length(it$xs)) else nm
+    if (sub != short(nm) && hh > 1.1 * graphics::strheight("Xg", cex = 0.8) + 0.02) graphics::text(p[1], p[2] - hh * 0.5, sub, cex = 0.65, col = "grey35")
+    else { graphics::rect(p[1] - hw, p[2] - hh, p[1] + hw, p[2] + hh, col = if (nm %in% modv) "#fef3c7" else "#e0f2f1", border = "grey30")
+           graphics::text(p[1], p[2], short(nm), cex = 0.85, font = 2) }
   }
-  graphics::mtext(sprintf("Path labels: unstandardised coefficients (* p < .05, ** p < .01, *** p < .001)%s", if (length(grep("^C", names(x$roles)))) "; covariates not shown" else ""),
-                  side = 1, line = 0.1, cex = 0.65, col = "grey40")
+  foot <- if (is.null(eq)) "Conceptual diagram: a moderator's arrow points at the path it changes; an arrow onto another arrow is a three-way interaction" else
+    sprintf("Path labels: unstandardised coefficients (* p < .05, ** p < .01, *** p < .001)%s", if (length(grep("^C", names(x$roles)))) "; covariates not shown" else "")
+  graphics::mtext(foot, side = 1, line = 0.1, col = "grey40",
+                  cex = min(0.65, 0.98 * graphics::par("fin")[1] / graphics::strwidth(foot, "inches", cex = 1)))
+}
+
+proc_plot_diag <- function(x, i) {
+  d <- x$internal$diagnostics[[i]]
+  op <- graphics::par(mfrow = c(2, 2), mar = c(4, 4, 2.4, 1), mgp = c(2.2, 0.7, 0), oma = c(0, 0, 1.6, 0)); on.exit(graphics::par(op))
+  pc <- "#1d4ed899"
+  graphics::plot(d$fitted, d$resid, pch = 19, cex = 0.5, col = pc, xlab = "Fitted values", ylab = "Residuals", main = "Residuals vs fitted", cex.main = 0.9)
+  graphics::abline(h = 0, col = "grey40"); graphics::lines(stats::lowess(d$fitted, d$resid), col = "#be123c", lwd = 2)
+  stats::qqnorm(d$rstud, pch = 19, cex = 0.5, col = pc, main = "Normal Q-Q (studentized residuals)", cex.main = 0.9)
+  stats::qqline(d$rstud, col = "#be123c", lwd = 2)
+  sl <- sqrt(abs(d$rstud))
+  graphics::plot(d$fitted, sl, pch = 19, cex = 0.5, col = pc, xlab = "Fitted values", ylab = "sqrt(|studentized residual|)", main = "Scale-location", cex.main = 0.9)
+  graphics::lines(stats::lowess(d$fitted, sl), col = "#be123c", lwd = 2)
+  cut <- 4 / length(d$cook)
+  graphics::plot(d$case, d$cook, type = "h", col = ifelse(d$cook > cut, "#be123c", "grey50"), xlab = "Case (row in the data)", ylab = "Cook's distance",
+                 main = "Cook's distance", cex.main = 0.9)
+  graphics::abline(h = cut, lty = 2, col = "#be123c")
+  top <- order(d$cook, decreasing = TRUE)[seq_len(min(3, length(d$cook)))]
+  graphics::text(d$case[top], d$cook[top], d$case[top], pos = 3, cex = 0.7, xpd = NA)
+  graphics::mtext(sprintf("Residual diagnostics: %s equation", d$outcome), outer = TRUE, font = 2, line = 0.2)
+}
+
+# links of a PROCESS template with k mediators: list(o, focal, vars)
+proc_template_links <- function(tp, Ms) {
+  prods <- function(tt) strsplit(tt[grepl("*", tt, fixed = TRUE)], "*", fixed = TRUE)
+  others <- function(pp, f) unique(unlist(lapply(Filter(function(p) f %in% p, pp), setdiff, f)))
+  links <- list()
+  vm <- others(prods(tp$m), "X")
+  if (length(vm)) for (mi in Ms) links[[length(links) + 1]] <- list(o = mi, focal = "X", vars = vm)
+  py <- prods(tp$y)
+  vx <- others(py, "X"); vx <- unlist(lapply(vx, function(t) if (t == "M") Ms else t))
+  if (length(vx)) links[[length(links) + 1]] <- list(o = "Y", focal = "X", vars = vx)
+  vy <- others(py, "M")
+  if (length(vy)) for (mi in Ms) links[[length(links) + 1]] <- list(o = "Y", focal = mi, vars = vy)
+  links
+}
+
+#' Preview a PROCESS model before estimating it
+#'
+#' `pl_process_preview()` draws the conceptual diagram of PROCESS model
+#' `model` (moderators pointing at the paths they moderate) with your
+#' variable names when you give them, and `pl_process_equations()` returns
+#' the regression equations the model estimates (one per mediator and one
+#' for Y), so you can check a model is the one you mean before running it.
+#' @param m mediator names, or a number of mediators.
+#' @param labels named list of variable names (X, Y, W, Z, V, Q).
+pl_process_preview <- function(model, m = NULL, labels = list()) {
+  pv <- proc_preview_obj(model, m, labels)
+  proc_plot_model(pv)
+  invisible(pv)
+}
+
+#' @rdname pl_process_preview
+pl_process_equations <- function(model, m = NULL, labels = list()) {
+  pv <- proc_preview_obj(model, m, labels)
+  tp <- pv$internal$template; Ms <- pv$internal$mediators; rn <- pv$roles
+  nm <- function(t) paste(vapply(strsplit(t, "*", fixed = TRUE)[[1]], function(a) if (a %in% names(rn)) rn[[a]] else a, ""), collapse = " x ")
+  expand <- function(tt, mi) unlist(lapply(tt, function(t) {
+    if (grepl("(^|\\*)M(\\*|$)", t)) vapply(if (is.na(mi)) Ms else mi, function(x) gsub("(^|\\*)M(\\*|$)", paste0("\\1", x, "\\2"), t), "") else t }))
+  out <- character()
+  for (i in seq_along(Ms)) {
+    tt <- c(tp$m, if (pv$internal$serial && i > 1) Ms[seq_len(i - 1)])
+    out <- c(out, sprintf("%s = constant + %s", rn[[Ms[i]]], paste(vapply(expand(tt, NA), nm, ""), collapse = " + ")))
+  }
+  c(out, sprintf("%s = constant + %s", rn[["Y"]], paste(vapply(expand(tp$y, NA), nm, ""), collapse = " + ")))
+}
+
+proc_preview_obj <- function(model, m = NULL, labels = list()) {
+  model <- as.integer(model)
+  tp <- proc_templates[[as.character(model)]]
+  if (is.null(tp)) stop("PROCESS model ", model, " is not available. Available: 1 to 76.")
+  mt <- pl_process_models(); def <- mt[mt$model == model, ]
+  k <- if (def$mediators == "none") 0L else if (is.numeric(m) && length(m) == 1) as.integer(m) else if (length(m)) length(m) else if (model == 6) 2L else 1L
+  Ms <- if (k) paste0("M", seq_len(k)) else character()
+  mods <- proc_mod_letters(tp)
+  lab <- function(L, def) { v <- labels[[L]]; if (length(v) && nzchar(v[1])) v[1] else def }
+  roles <- c(X = lab("X", "X"), Y = lab("Y", "Y"),
+             stats::setNames(if (is.character(m) && length(m)) m else Ms, Ms),
+             stats::setNames(vapply(mods, function(L) lab(L, L), ""), mods))
+  list(model = model, in_process5 = def$in_process5, roles = roles, equations = NULL,
+       internal = list(mediators = Ms, serial = def$mediators == "serial", links = proc_template_links(tp, Ms),
+                       xs = "X", mc_vars = character(), realnames = roles, template = tp))
 }

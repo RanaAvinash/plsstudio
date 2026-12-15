@@ -25,7 +25,7 @@ process_variables <- function(data, spec, missing_value = NA) {
 
 mod_process_ui <- function(id) {
   ns <- shiny::NS(id)
-  bslib::layout_sidebar(
+  bslib::layout_sidebar(fillable = FALSE,
     sidebar = bslib::sidebar(width = 360, open = "always",
       shiny::selectInput(ns("model"), "PROCESS model", process_model_choices(), selected = "4"),
       shiny::uiOutput(ns("model_help")),
@@ -59,13 +59,18 @@ mod_process_ui <- function(id) {
           shiny::checkboxInput(ns("contrast"), "Pairwise contrasts of indirect effects", TRUE),
           shiny::checkboxInput(ns("total"), "Total effect of X (unmoderated mediation)", TRUE))),
       shiny::actionButton(ns("run"), "Run PROCESS", class = "btn-primary w-100", icon = shiny::icon("play"))),
+    bslib::accordion(id = ns("prev_acc"), open = "Model preview",
+      bslib::accordion_panel("Model preview", icon = shiny::icon("diagram-project"),
+        bslib::layout_columns(col_widths = c(7, 5),
+          shiny::plotOutput(ns("preview"), height = "300px"),
+          shiny::uiOutput(ns("preview_eq"))))),
     shiny::uiOutput(ns("status")),
-    bslib::layout_columns(col_widths = c(3, 9),
-      bslib::card(bslib::card_header("Output"),
+    bslib::layout_columns(col_widths = c(3, 9), fill = FALSE,
+      bslib::card(min_height = 480, bslib::card_header("Output"),
         shiny::selectInput(ns("table"), NULL, choices = NULL, selectize = FALSE, size = 18),
         shiny::downloadButton(ns("xlsx"), "Excel", class = "btn-outline-primary btn-sm"),
         shiny::downloadButton(ns("html"), "HTML", class = "btn-outline-primary btn-sm")),
-      bslib::card(bslib::card_header(shiny::textOutput(ns("table_title"), inline = TRUE)), DT::DTOutput(ns("tab")))),
+      bslib::card(min_height = 480, bslib::card_header(shiny::textOutput(ns("table_title"), inline = TRUE)), DT::DTOutput(ns("tab")))),
     shiny::uiOutput(ns("plot_card")))
 }
 
@@ -83,6 +88,24 @@ mod_process_server <- function(id, state) {
       shiny::helpText(sprintf("%s. Needs %s%s.", d$description, med,
                               if (length(mods)) paste0(" and moderator", if (length(mods) > 1) "s " else " ", paste(mods, collapse = ", ")) else ""),
                       if (!d$in_process5) "Hayes retired this model from current PROCESS versions; it is estimated from his original template.")
+    })
+    prev_labels <- shiny::reactive({
+      n <- needs(); g <- function(id) { v <- input[[id]]; if (length(v) && nzchar(v[1])) v[1] else NULL }
+      c(list(X = g("x"), Y = g("y")), stats::setNames(lapply(tolower(n), g), n))
+    })
+    prev_m <- shiny::reactive({ m <- input$m; m <- m[nzchar(m)]; if (length(m)) m else NULL })
+    output$preview <- shiny::renderPlot({
+      d <- def(); shiny::req(nrow(d))
+      with_theme(state, pl_process_preview(d$model, if (d$mediators == "none") NULL else prev_m(), prev_labels()))
+    }, res = 96)
+    output$preview_eq <- shiny::renderUI({
+      d <- def(); shiny::req(nrow(d))
+      eq <- pl_process_equations(d$model, if (d$mediators == "none") NULL else prev_m(), prev_labels())
+      shiny::tagList(
+        shiny::tags$p(shiny::tags$strong(sprintf("Model %d", d$model)), ": ", d$description),
+        shiny::tags$p(class = "small text-muted", "Equations estimated (covariates are added to the equations chosen under Options):"),
+        shiny::tags$ul(class = "small", lapply(eq, function(e) shiny::tags$li(shiny::tags$code(e)))),
+        if (!d$in_process5) shiny::tags$p(class = "small text-warning", "Retired from current PROCESS versions; estimated from Hayes' original template."))
     })
     output$wz <- shiny::renderUI({
       v <- names(vars()); n <- needs()
