@@ -63,7 +63,7 @@ proc_ols <- function(y, X, se_type) {
     HC4 = { d <- pmin(4, n * h / k); sand(e / (1 - h)^(d / 2)) })
   dimnames(V) <- list(names(b), names(b))
   r2 <- 1 - sum(e^2) / sum((y - mean(y))^2)
-  list(b = b, V = V, e = e, n = n, k = k, df = n - k, r2 = r2, mse = sum(e^2) / (n - k), X = Xi)
+  list(b = b, V = V, e = e, h = h, n = n, k = k, df = n - k, r2 = r2, mse = sum(e^2) / (n - k), X = Xi)
 }
 
 # codes of a multicategorical variable (PROCESS mcx/mcw = 1 to 4)
@@ -183,7 +183,8 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
     if (!is.numeric(D[[j]]) && !j %in% mc_vars) stop(roles[[j]], " is not numeric.")
   }
   n_all <- nrow(D)
-  D <- D[stats::complete.cases(D), , drop = FALSE]; rownames(D) <- NULL
+  case_id <- which(stats::complete.cases(D))
+  D <- D[case_id, , drop = FALSE]; rownames(D) <- NULL
   if (nrow(D) < 10) stop("Too few complete cases (", nrow(D), ").")
   Ms <- if (length(m)) paste0("M", seq_along(m)) else character()
   Cs <- if (length(cov)) paste0("C", seq_along(cov)) else character()
@@ -258,6 +259,7 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
   crit <- function(df) stats::qt(1 - alpha / 2, df)
   num_sym <- setdiff(names(D), mc_vars)
   means <- colMeans(D[num_sym])
+  checks <- proc_assumptions(fits, realname, case_id, alpha)
   # ---- probe levels of each moderating variable: list(vals = symbol values, label)
   lev_cache <- list()
   levels_of <- function(v) {
@@ -608,6 +610,7 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
                  indirect = dropmod(dropcode(indirect)), total_indirect = dropcode(total_ind), contrasts = dropcode(contrasts),
                  conditional_contrasts = dropcode(bind(pcon)), standardized_indirect = dropcode(std_ind),
                  index = dropcode(bind(idx)), conditional_index = dropcode(bind(cidx)), total = dropcode(total_eff),
+                 assumptions = checks$tests, vif = checks$vif, influential = checks$influential,
                  plot_data = bind(plots), se_type = se_type, nboot = nb, boot_ci = boot_ci, alpha = alpha, seed = seed,
                  center = center, probe = probe, cov_in = cov_in,
                  boot = list(B = Bb, sd = BSD, indirect = if (nb > 0 && length(ind_draws)) do.call(cbind, ind_draws),
@@ -617,7 +620,7 @@ pl_process_model <- function(data, model, x, y, m = NULL, w = NULL, z = NULL, v 
                                  ranges = lapply(D[num_sym], range), dich = vapply(D[num_sym], dich, TRUE),
                                  realnames = stats::setNames(realname(c(names(roles), xs, ws)), c(names(roles), xs, ws)),
                                  jn = jn_info, links = links_mod, mediators = Ms, xs = xs, ws = ws, serial = def$mediators == "serial",
-                                 template = tp, mc_vars = mc_vars)),
+                                 template = tp, mc_vars = mc_vars, diagnostics = checks$diag)),
             class = "pl_process_model")
 }
 
@@ -651,6 +654,9 @@ pl_process_tables <- function(x, digits = 3) {
   tabs[["Model summaries"]] <- r(x$summary)
   for (o in unique(x$equations$outcome)) tabs[[paste0("Outcome: ", o)]] <- r(x$equations[x$equations$outcome == o, -1])
   tabs[["Tests of highest-order interactions"]] <- r(x$interaction_tests)
+  tabs[["Assumption checks"]] <- r(x$assumptions)
+  tabs[["Collinearity (VIF)"]] <- r(x$vif)
+  tabs[["Most influential cases"]] <- r(x$influential)
   tabs[["Conditional two-way interactions at values of the third variable"]] <- r(x$conditional_interactions)
   tabs[["Conditional effects of the focal predictor"]] <- r(x$conditional)
   tabs[["Tests of equality of conditional means"]] <- r(x$equality_tests)
@@ -672,4 +678,64 @@ pl_process_tables <- function(x, digits = 3) {
   tabs[["Conditional index of moderated mediation"]] <- r(x$conditional_index)
   tabs[["Data for visualizing interactions"]] <- r(x$plot_data[setdiff(names(x$plot_data), "focal_num")])
   Filter(function(d) !is.null(d) && nrow(d) > 0, tabs)
+}
+
+# Regression assumption checks for each equation of a PROCESS model
+proc_assumptions <- function(fits, realname, case_id, alpha = 0.05) {
+  tests <- list(); vif <- list(); infl <- list(); diag <- list()
+  verdict <- function(p, ok, bad) if (is.na(p)) "" else if (p < alpha) bad else ok
+  for (o in names(fits)) {
+    f <- fits[[o]]; X <- f$X; e <- f$e; n <- f$n; k <- f$k; h <- f$h
+    on <- realname(o); fitted <- as.numeric(X %*% f$b)
+    # normality of residuals
+    sw <- if (n >= 3 && n <= 5000) stats::shapiro.test(e) else NULL
+    z <- (e - mean(e)) / sqrt(mean((e - mean(e))^2))
+    sk <- mean(z^3); ku <- mean(z^4) - 3
+    jb <- n / 6 * (sk^2 + ku^2 / 4); pjb <- stats::pchisq(jb, 2, lower.tail = FALSE)
+    # homoscedasticity: Breusch-Pagan (Koenker, studentized) on the predictors
+    u <- e^2
+    bp_r2 <- if (k > 1) { q <- qr(X); 1 - sum(qr.resid(q, u)^2) / sum((u - mean(u))^2) } else 0
+    bp <- n * bp_r2; pbp <- stats::pchisq(bp, k - 1, lower.tail = FALSE)
+    # linearity / specification: Ramsey RESET with squared and cubed fitted values
+    Xr <- cbind(X, fitted^2, fitted^3); qr2 <- qr(Xr)
+    reset <- if (qr2$rank == ncol(Xr)) {
+      rss1 <- sum(e^2); rss2 <- sum(qr.resid(qr2, X %*% f$b + e)^2)
+      Fv <- ((rss1 - rss2) / 2) / (rss2 / (n - k - 2)); c(Fv, stats::pf(Fv, 2, n - k - 2, lower.tail = FALSE))
+    } else c(NA, NA)
+    # independence: Durbin-Watson (in data order)
+    dw <- sum(diff(e)^2) / sum(e^2)
+    # influence: Cook's distance and studentized deleted residuals
+    s2i <- ((n - k) * f$mse - e^2 / (1 - h)) / (n - k - 1)
+    rstud <- e / sqrt(s2i * (1 - h))
+    cook <- e^2 / (k * f$mse) * h / (1 - h)^2
+    cut <- 4 / n
+    row <- function(a, t, st, df, p, res) data.frame(outcome = on, assumption = a, test = t, statistic = st, df = df, p = p, result = res, stringsAsFactors = FALSE)
+    tests[[length(tests) + 1]] <- rbind(
+      row("Normal residuals", "Shapiro-Wilk W", if (is.null(sw)) NA else unname(sw$statistic), "", if (is.null(sw)) NA else sw$p.value,
+          if (is.null(sw)) "Not computed (n > 5000)" else verdict(sw$p.value, "No evidence against normality", "Residuals depart from normality; bootstrap intervals for indirect effects do not assume it")),
+      row("Normal residuals", "Jarque-Bera (skewness, excess kurtosis)", jb, "2", pjb,
+          sprintf("Skewness %.2f, excess kurtosis %.2f", sk, ku)),
+      row("Constant variance", "Breusch-Pagan (Koenker)", bp, as.character(k - 1), pbp,
+          verdict(pbp, "No evidence of heteroscedasticity", "Heteroscedasticity: use HC3 or HC4 standard errors (Options)")),
+      row("Linearity / specification", "Ramsey RESET (fitted^2, fitted^3)", reset[1], sprintf("2, %d", n - k - 2), reset[2],
+          verdict(reset[2], "No evidence of misspecification", "Possible non-linearity or omitted terms")),
+      row("Independent errors", "Durbin-Watson", dw, "", NA,
+          if (dw < 1.5 || dw > 2.5) "Outside 1.5-2.5: residuals may be autocorrelated (matters only if the case order means something)" else "Within 1.5-2.5"),
+      row("Influential cases", "Cook's distance > 4/n", sum(cook > cut), "", NA,
+          sprintf("%d cases (%.1f%%); largest D = %.3f", sum(cook > cut), 100 * mean(cook > cut), max(cook))),
+      row("Outliers", "|studentized deleted residual| > 3", sum(abs(rstud) > 3), "", NA,
+          sprintf("%d cases", sum(abs(rstud) > 3))))
+    # collinearity
+    P <- X[, -1, drop = FALSE]
+    if (ncol(P) > 1) vif[[length(vif) + 1]] <- data.frame(outcome = on, term = realname(colnames(P)), VIF = vapply(seq_len(ncol(P)), function(j) {
+      y <- P[, j]; q <- qr(cbind(1, P[, -j, drop = FALSE])); r2 <- 1 - sum(qr.resid(q, y)^2) / sum((y - mean(y))^2); 1 / (1 - r2) }, 0),
+      stringsAsFactors = FALSE)
+    top <- order(cook, decreasing = TRUE)[seq_len(min(5, n))]
+    infl[[length(infl) + 1]] <- data.frame(outcome = on, case = case_id[top], cooks_d = cook[top], studentized_residual = rstud[top],
+                                           leverage = h[top], stringsAsFactors = FALSE)
+    diag[[length(diag) + 1]] <- list(outcome = on, fitted = fitted, resid = e, rstud = rstud, cook = cook, h = h, case = case_id, k = k)
+  }
+  b <- function(l) if (length(l)) { d <- do.call(rbind, l); rownames(d) <- NULL; d }
+  v <- b(vif); if (!is.null(v)) { v$tolerance <- 1 / v$VIF; v$note <- ifelse(grepl(" x ", v$term), "product term", ifelse(v$VIF > 10, "high", ifelse(v$VIF > 5, "moderate", ""))) }
+  list(tests = b(tests), vif = v, influential = b(infl), diag = diag)
 }
