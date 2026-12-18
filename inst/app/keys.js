@@ -36,11 +36,11 @@ window.plKeys = (function () {
   function applyTheme(v) {
     document.body.classList.toggle('pl-dark', v === 'dark');
     ['light', 'dark', 'colorblind'].forEach(function (t) { document.body.classList.toggle('pl-theme-' + t, v === t); });
-    try { localStorage.setItem('pathlab-theme', v); } catch (err) {}
+    try { localStorage.setItem('latentia-theme', v); } catch (err) {}
   }
   document.addEventListener('DOMContentLoaded', function () {
     var sel = document.getElementById('theme'); if (!sel) return;
-    var saved = null; try { saved = localStorage.getItem('pathlab-theme'); } catch (err) {}
+    var saved = null; try { saved = localStorage.getItem('latentia-theme'); } catch (err) {}
     if (saved && sel.querySelector('option[value="' + saved + '"]')) sel.value = saved;
     applyTheme(sel.value);
     sel.addEventListener('change', function () { applyTheme(sel.value); if (window.Shiny) Shiny.setInputValue('theme', sel.value); });

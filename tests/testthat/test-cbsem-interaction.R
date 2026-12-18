@@ -24,21 +24,21 @@ test_that("latent interactions recover the true effects with every product-indic
 
 test_that("product indicators are centred as specified and share-indicator residuals correlate", {
   d <- sim_moderation(500)
-  X <- pathlab:::prepare_data(sim_spec, d, pl_settings())
-  dc <- pathlab:::cbsem_products(sim_spec, X, "dblcent", "all")
+  X <- latentia:::prepare_data(sim_spec, d, pl_settings())
+  dc <- latentia:::cbsem_products(sim_spec, X, "dblcent", "all")
   expect_equal(ncol(dc$data), 12)
   expect_equal(unname(colMeans(dc$data)), rep(0, 12), tolerance = 1e-12)
   expect_equal(dc$data[["x1_x_z2"]], (function(v) v - mean(v))((X$x1 - mean(X$x1)) * (X$z2 - mean(X$z2))))
-  rc <- pathlab:::cbsem_products(sim_spec, X, "rca", "all")
+  rc <- latentia:::cbsem_products(sim_spec, X, "rca", "all")
   expect_true(max(abs(stats::cor(rc$data, X[c(paste0("x", 1:3), paste0("z", 1:4))]))) < 1e-10)
-  syn <- pathlab:::cbsem_syntax(sim_spec, FALSE, dc)
+  syn <- latentia:::cbsem_syntax(sim_spec, FALSE, dc)
   # products sharing an indicator: 4 * choose(3, 2) + 3 * choose(4, 2)
   expect_equal(length(gregexpr("_x_z[0-9] ~~ ", syn)[[1]]), 30)
   expect_match(syn, "Y ~ pl_b[0-9]+\\*X \\+ pl_b[0-9]+\\*Z \\+ pl_b[0-9]+\\*X_x_Z")
-  mt <- pathlab:::cbsem_products(sim_spec, X, "dblcent", "matched")
+  mt <- latentia:::cbsem_products(sim_spec, X, "dblcent", "matched")
   expect_equal(names(mt$data), c("x1_x_z1", "x2_x_z2", "x3_x_z3"))
   expect_null(mt$share[["X_x_Z"]])
-  expect_match(pathlab:::cbsem_syntax(sim_spec, FALSE, rc), "X_x_Z ~~ 0*X", fixed = TRUE)
+  expect_match(latentia:::cbsem_syntax(sim_spec, FALSE, rc), "X_x_Z ~~ 0*X", fixed = TRUE)
 })
 
 test_that("CB-SEM moderation runs on the corporate reputation data, in jobs and reports", {

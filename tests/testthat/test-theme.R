@@ -2,7 +2,7 @@ test_that("themes build and change diagram and plot colours", {
   for (t in pl_themes()) expect_s3_class(app_theme(t), "bs_theme")
   m <- models$extended
   g0 <- diagram_graph(m)
-  old <- pl_set_theme("colorblind"); on.exit(options(pathlab.theme = old))
+  old <- pl_set_theme("colorblind"); on.exit(options(latentia.theme = old))
   g1 <- diagram_graph(m)
   pal <- diagram_palette()
   expect_equal(unique(g1$nodes$color.border[g1$nodes$group == "Mode A"]), pal$oi_blue[2])

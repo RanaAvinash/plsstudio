@@ -105,8 +105,8 @@ predict_fold <- function(spec, X, train, test, settings, engine, approach, endo,
   # interaction term is on the scale of the raw product (see
   # fit_core_interactions), so it is not the one to multiply standardised
   # scores by; SEMinR does that, which shrinks the interaction effect
-  # (option pathlab.predict_seminr_scaling reproduces it for testing).
-  a <- if (length(spec$interactions) && !isTRUE(getOption("pathlab.predict_seminr_scaling")))
+  # (option latentia.predict_seminr_scaling reproduces it for testing).
+  a <- if (length(spec$interactions) && !isTRUE(getOption("latentia.predict_seminr_scaling")))
     pl_assess(s2, core$fit, light = TRUE) else core$res
   nm <- spec_names(s2)
   all_items <- unlist(lapply(nm, ind_of))

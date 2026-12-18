@@ -7,7 +7,7 @@ csem_model <- function(spec) {
 
 test_that("model fit equals cSEM's (mode A common factors, mode B composites)", {
   skip_if_not_installed("cSEM")
-  X <- pathlab:::prepare_data(models$extended, corp, set99)
+  X <- latentia:::prepare_data(models$extended, corp, set99)
   for (m in c("simple", "extended")) {
     r <- pl_estimate(models[[m]], X, pl_settings(), "native")
     cs <- cSEM::csem(X, csem_model(models[[m]]), .disattenuate = FALSE)
@@ -31,7 +31,7 @@ test_that("model fit equals cSEM's (mode A common factors, mode B composites)", 
 
 test_that("the Bollen-Stine fit bootstrap is reproducible and close to cSEM's testOMF", {
   skip_if_not_installed("cSEM")
-  X <- pathlab:::prepare_data(models$extended, corp, set99)
+  X <- latentia:::prepare_data(models$extended, corp, set99)
   b <- pl_fit_bootstrap(models$extended, X, pl_settings(), nboot = 300, seed = 1)
   expect_identical(b$table, pl_fit_bootstrap(models$extended, X, pl_settings(), nboot = 300, seed = 1)$table)
   expect_true(all(b$table$hi99 >= b$table$hi95))
@@ -48,7 +48,7 @@ test_that("the Bollen-Stine fit bootstrap is reproducible and close to cSEM's te
 test_that("data diagnostics match psych::mardia and stats::mahalanobis", {
   skip_if_not_installed("psych")
   d <- pl_diagnostics(models$simple, corp, set99)
-  X <- pathlab:::prepare_data(models$simple, corp, set99)
+  X <- latentia:::prepare_data(models$simple, corp, set99)
   ind <- unique(unlist(lapply(models$simple$constructs, `[[`, "indicators")))
   m <- psych::mardia(X[ind], plot = FALSE)
   expect_equal(d$mardia$coefficient[c(1, 3)], c(m$b1p, m$b2p))

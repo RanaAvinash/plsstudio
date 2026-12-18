@@ -1,8 +1,8 @@
 #' The app's UI and server
 app_ui <- function() {
   bslib::page_navbar(
-    id = "main", title = "pathlab", theme = app_theme(), fillable = TRUE, inverse = TRUE,
-    header = shiny::tagList(shiny::includeScript(system.file("app", "keys.js", package = "pathlab")),
+    id = "main", title = "Latentia", theme = app_theme(), fillable = TRUE, inverse = TRUE,
+    header = shiny::tagList(shiny::includeScript(system.file("app", "keys.js", package = "latentia")),
                             shiny::tags$style(shiny::HTML(app_css))),
     bslib::nav_panel("Data", value = "data", mod_data_ui("data")),
     bslib::nav_panel("Model", value = "model", mod_model_ui("model")),
@@ -15,7 +15,9 @@ app_ui <- function() {
         title = "Theme", lapply(names(pl_themes()), function(n) shiny::tags$option(value = pl_themes()[[n]], n)))),
     bslib::nav_item(shiny::tags$button(type = "button", class = "btn btn-sm btn-outline-light", title = "Keyboard shortcuts (?)",
       `aria-label` = "Keyboard shortcuts", onclick = "plKeys.help()", "?")),
-    bslib::nav_item(shiny::span(class = "navbar-text small", paste("v", utils::packageVersion("pathlab"))))
+    bslib::nav_item(shiny::actionButton("cite_open", "Cite", class = "btn btn-sm btn-outline-light",
+      title = "How to cite Latentia")),
+    bslib::nav_item(shiny::span(class = "navbar-text small", paste("v", utils::packageVersion("latentia"))))
   )
 }
 
@@ -23,6 +25,17 @@ app_server <- function(input, output, session) {
   state <- shiny::reactiveValues(data = NULL, data_name = NULL, missing_value = NA, example = FALSE,
                                  constructs = list(), paths = list(), interactions = list(), hocs = list(), layout = list(), style = list(), notes = list(), models = list(), load_model = NULL, runs = list(), theme = "light", spec = NULL,
                                  result = NULL, boot = NULL, shown_job = NULL, shown_label = NULL, predict = NULL, predict_error = NULL, ipma = NULL, ipma_error = NULL, mga = NULL, mga_error = NULL, fimix = NULL, fimix_error = NULL, pos = NULL, pos_error = NULL, cta = NULL, cta_error = NULL, copula = NULL, copula_error = NULL, nca = NULL, nca_error = NULL, power = NULL, power_error = NULL, cbsem = NULL, cbsem_error = NULL, gsca = NULL, gsca_error = NULL, regression = NULL, regression_error = NULL, logistic = NULL, logistic_error = NULL, process = NULL, process_error = NULL, pca = NULL, pca_error = NULL)
+  shiny::observeEvent(input$cite_open, {
+    cit <- pl_citation()
+    shiny::showModal(shiny::modalDialog(
+      title = "How to cite Latentia", easyClose = TRUE, size = "l",
+      shiny::p("If you use Latentia in your research, please cite it:"),
+      shiny::tags$blockquote(cit$text),
+      shiny::p("BibTeX:"),
+      shiny::tags$pre(cit$bibtex),
+      shiny::p(class = "small text-muted", "The same citation is given by citation(\"latentia\") in R.")
+    ))
+  })
   shiny::observeEvent(input$theme, {
     shiny::req(input$theme %in% pl_themes())
     if (!identical(input$theme, state$theme)) session$setCurrentTheme(app_theme(input$theme))
@@ -65,7 +78,7 @@ keys_modal <- function() {
 
 # Run plotting code with the session's theme colours
 with_theme <- function(state, expr) {
-  op <- options(pathlab.theme = shiny::isolate(if (is.null(state$theme)) "light" else state$theme))
+  op <- options(latentia.theme = shiny::isolate(if (is.null(state$theme)) "light" else state$theme))
   on.exit(options(op))
   force(expr)
 }
