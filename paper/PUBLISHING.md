@@ -9,12 +9,11 @@ The repository already contains what these need: `CITATION.cff`, `.zenodo.json`,
 
 ## Step 1. Check your details
 
-Your name, ORCID iD (0000-0002-7852-079X) and affiliation are already in `CITATION.cff`, `.zenodo.json`, `inst/CITATION`, `DESCRIPTION` and `paper/paper.md`. One thing is left: replace `maintainer@example.org` in `DESCRIPTION` with the email address you want users to see.
+Your name, ORCID iD (0000-0002-7852-079X), affiliation and contact email are in `CITATION.cff`, `.zenodo.json`, `inst/CITATION`, `DESCRIPTION` and `paper/paper.md`. Check them once.
 
-## Step 2. Rename the repository and make it public
+## Step 2. Make the repository public
 
-1. On GitHub, open the repository's **Settings > General**, change the repository name to `plsstudio`, and click **Rename**. GitHub redirects the old address.
-2. In the same page, scroll to **Danger Zone > Change repository visibility** and choose **Public**.
+On GitHub, open the `plsstudio` repository's **Settings > General**, scroll to **Danger Zone > Change repository visibility**, and choose **Public**.
 
 Zenodo's GitHub integration and JOSS both need a public repository. Note that once it is public, anyone can download and use the code under the GPL-3; it was GPL-licensed already, so this changes access, not the licence. The six-month JOSS clock starts on the day the repository becomes public.
 
