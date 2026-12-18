@@ -57,12 +57,12 @@ test_that("the app runs calculations in the background and shows the result", {
 })
 
 test_that("background processes get this session's libraries and a self-contained loader", {
-  s <- latentia:::child_setup()
+  s <- plsstudio:::child_setup()
   expect_identical(s$lib, .libPaths())
-  f <- latentia:::child_loader_fn()
+  f <- plsstudio:::child_loader_fn()
   expect_identical(environment(f), globalenv())
   # under devtools::load_all/test_local the source folder is loaded instead
-  src <- latentia:::latentia_source()
+  src <- plsstudio:::plsstudio_source()
   if (!is.null(src)) expect_true(file.exists(file.path(src, "DESCRIPTION")))
   expect_true(callr::r(function(f, s) f(s), list(f = f, s = s)))
 })

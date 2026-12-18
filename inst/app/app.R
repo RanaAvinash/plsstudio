@@ -1,1 +1,1 @@
-latentia::run_app()
+plsstudio::run_app()

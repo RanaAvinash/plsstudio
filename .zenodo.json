@@ -1,12 +1,12 @@
 {
-  "title": "Latentia: Interactive PLS-SEM and Related Path Modelling in Shiny",
+  "title": "PLS Studio: Interactive PLS-SEM and Related Path Modelling in Shiny",
   "upload_type": "software",
-  "description": "<p>Latentia is an R package and Shiny application for partial least squares structural equation modelling (PLS-SEM) and related methods: bootstrapping, mediation and moderation, higher-order constructs, PLSpredict and CVPAT, IPMA, multigroup analysis and MICOM, FIMIX-PLS and PLS-POS, confirmatory tetrad analysis, Gaussian copulas, necessary condition analysis, CB-SEM and CFA, GSCA, regression and Hayes' PROCESS models.</p><p>Each analysis is a tested R function. Published reference values (Hair et al., 2021) are reproduced by three estimation engines (native, SEMinR and cSEM).</p>",
+  "description": "<p>PLS Studio is an R package and Shiny application for partial least squares structural equation modelling (PLS-SEM) and related methods: bootstrapping, mediation and moderation, higher-order constructs, PLSpredict and CVPAT, IPMA, multigroup analysis and MICOM, FIMIX-PLS and PLS-POS, confirmatory tetrad analysis, Gaussian copulas, necessary condition analysis, CB-SEM and CFA, GSCA, regression and Hayes' PROCESS models.</p><p>Each analysis is a tested R function. Published reference values (Hair et al., 2021) are reproduced by three estimation engines (native, SEMinR and cSEM).</p>",
   "creators": [
     {
-      "name": "TODO surname, Avinash",
-      "affiliation": "TODO university or organisation",
-      "orcid": "0000-0000-0000-0000"
+      "name": "Rana, Avinash",
+      "affiliation": "Faculty of Management Studies, CMS Business School, JAIN (Deemed-to-be University)",
+      "orcid": "0000-0002-7852-079X"
     }
   ],
   "access_right": "open",
@@ -24,7 +24,7 @@
   ],
   "related_identifiers": [
     {
-      "identifier": "https://github.com/RanaAvinash/latentia",
+      "identifier": "https://github.com/RanaAvinash/plsstudio",
       "relation": "isSupplementTo",
       "resource_type": "software"
     }

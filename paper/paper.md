@@ -1,5 +1,5 @@
 ---
-title: 'Latentia: an open-source R package and Shiny application for PLS-SEM and related path modelling methods'
+title: 'PLS Studio: an open-source R package and Shiny application for PLS-SEM and related path modelling methods'
 tags:
   - R
   - Shiny
@@ -9,11 +9,11 @@ tags:
   - mediation
   - moderation
 authors:
-  - name: Avinash TODO-surname
-    orcid: 0000-0000-0000-0000
+  - name: Avinash Rana
+    orcid: 0000-0002-7852-079X
     affiliation: 1
 affiliations:
-  - name: TODO department, university, city, country
+  - name: Faculty of Management Studies, CMS Business School, JAIN (Deemed-to-be University), India
     index: 1
 date: 18 December 2026
 bibliography: paper.bib
@@ -21,7 +21,7 @@ bibliography: paper.bib
 
 <!--
 DRAFT. Before submitting anywhere:
-1. Replace every TODO (name, ORCID, affiliation).
+1. Check the author details.
 2. Fill in the "Research impact statement" with real uses (your own studies,
    theses, courses, other users). JOSS rejects aspirational impact.
 3. Read and correct the "AI usage disclosure" so it describes exactly what you did.
@@ -38,7 +38,7 @@ information systems and the social sciences [@hair2021]. Applied researchers
 mostly run it in graphical, commercial software, where models are drawn rather
 than written as code.
 
-`latentia` is an R package and a Shiny [@shiny] application that brings that
+`plsstudio` is an R package and a Shiny [@shiny] application that brings that
 point-and-click workflow to open-source software. Users import data (CSV,
 Excel, SPSS or Stata), draw the model on a drag-and-drop canvas, choose
 algorithm and bootstrap settings, and read the results in report tables, a path
@@ -57,7 +57,7 @@ researchers, especially in lower-income countries, and closed code cannot be
 inspected when two programs disagree. Script-only packages are open and
 reproducible, but many applied users never adopt them.
 
-`latentia` targets applied researchers, students and teachers of PLS-SEM who
+`plsstudio` targets applied researchers, students and teachers of PLS-SEM who
 want a graphical workflow with open, inspectable and reproducible computations.
 It also serves methodologists who need the same analyses as a scriptable R API.
 
@@ -72,11 +72,11 @@ necessary condition analysis. None of these packages offers a graphical model
 editor, and each covers only part of the analyses a typical PLS-SEM study
 reports.
 
-Rather than re-implementing these packages, `latentia` builds on them. A common
+Rather than re-implementing these packages, `plsstudio` builds on them. A common
 model specification is passed to one of three estimation engines: a native
 implementation of the PLS algorithm, SEMinR, or cSEM. All three return the
 same result tables, so results can be cross-checked within the software. Where
-a method is missing from existing packages, or where speed matters, `latentia`
+a method is missing from existing packages, or where speed matters, `plsstudio`
 adds its own implementation and tests it against an existing one where
 possible.
 
@@ -125,25 +125,22 @@ equals psych, and PROCESS models match PROCESS for R on reference runs.
 # Research impact statement
 
 TODO. Describe real, current use, for example studies, theses or courses that
-have used `latentia`, other researchers who use it, downloads, or invited talks.
+have used `plsstudio`, other researchers who use it, downloads, or invited talks.
 JOSS asks for evidence of realised impact or credible near-term significance;
 future plans alone are not enough.
 
 # AI usage disclosure
 
-TODO: check and edit this paragraph so that it is accurate. Large parts of the
-source code, tests and documentation of `latentia` were written with the help
-of an AI coding assistant
-between December 2026 and TODO. The author defined the scope and design of
-the software, decided which methods and defaults to implement, reviewed the
-generated code, and checked results against published values and established
-R packages as described above. This paper was drafted with the same assistant
-and revised by the author, who takes full responsibility for its content.
+TODO (required by JOSS and most journals): state which generative AI tools,
+if any, were used, with versions, what they were used for (code, tests,
+documentation, this paper), and confirm that the author reviewed, edited and
+validated all such content and made the core design decisions. If no AI tools
+were used, say so explicitly.
 
 # Acknowledgements
 
 TODO: funding, or "This work received no specific funding." The author thanks
 the developers of SEMinR, seminrExtras, cSEM, lavaan, NCA and Shiny, on which
-`latentia` builds.
+`plsstudio` builds.
 
 # References

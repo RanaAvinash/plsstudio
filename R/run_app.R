@@ -1,8 +1,8 @@
 #' The app's UI and server
 app_ui <- function() {
   bslib::page_navbar(
-    id = "main", title = "Latentia", theme = app_theme(), fillable = TRUE, inverse = TRUE,
-    header = shiny::tagList(shiny::includeScript(system.file("app", "keys.js", package = "latentia")),
+    id = "main", title = "PLS Studio", theme = app_theme(), fillable = TRUE, inverse = TRUE,
+    header = shiny::tagList(shiny::includeScript(system.file("app", "keys.js", package = "plsstudio")),
                             shiny::tags$style(shiny::HTML(app_css))),
     bslib::nav_panel("Data", value = "data", mod_data_ui("data")),
     bslib::nav_panel("Model", value = "model", mod_model_ui("model")),
@@ -16,8 +16,8 @@ app_ui <- function() {
     bslib::nav_item(shiny::tags$button(type = "button", class = "btn btn-sm btn-outline-light", title = "Keyboard shortcuts (?)",
       `aria-label` = "Keyboard shortcuts", onclick = "plKeys.help()", "?")),
     bslib::nav_item(shiny::actionButton("cite_open", "Cite", class = "btn btn-sm btn-outline-light",
-      title = "How to cite Latentia")),
-    bslib::nav_item(shiny::span(class = "navbar-text small", paste("v", utils::packageVersion("latentia"))))
+      title = "How to cite PLS Studio")),
+    bslib::nav_item(shiny::span(class = "navbar-text small", paste("v", utils::packageVersion("plsstudio"))))
   )
 }
 
@@ -28,12 +28,12 @@ app_server <- function(input, output, session) {
   shiny::observeEvent(input$cite_open, {
     cit <- pl_citation()
     shiny::showModal(shiny::modalDialog(
-      title = "How to cite Latentia", easyClose = TRUE, size = "l",
-      shiny::p("If you use Latentia in your research, please cite it:"),
+      title = "How to cite PLS Studio", easyClose = TRUE, size = "l",
+      shiny::p("If you use PLS Studio in your research, please cite it:"),
       shiny::tags$blockquote(cit$text),
       shiny::p("BibTeX:"),
       shiny::tags$pre(cit$bibtex),
-      shiny::p(class = "small text-muted", "The same citation is given by citation(\"latentia\") in R.")
+      shiny::p(class = "small text-muted", "The same citation is given by citation(\"plsstudio\") in R.")
     ))
   })
   shiny::observeEvent(input$theme, {
@@ -78,7 +78,7 @@ keys_modal <- function() {
 
 # Run plotting code with the session's theme colours
 with_theme <- function(state, expr) {
-  op <- options(latentia.theme = shiny::isolate(if (is.null(state$theme)) "light" else state$theme))
+  op <- options(plsstudio.theme = shiny::isolate(if (is.null(state$theme)) "light" else state$theme))
   on.exit(options(op))
   force(expr)
 }

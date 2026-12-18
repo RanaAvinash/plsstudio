@@ -1,7 +1,8 @@
-Package: latentia
+Package: plsstudio
 Title: Interactive PLS-SEM and Related Path Modelling in Shiny
 Version: 0.1.0
-Authors@R: person("Avinash", role = c("aut", "cre"), email = "maintainer@example.org")
+Authors@R: person("Avinash", "Rana", role = c("aut", "cre"), email = "maintainer@example.org",
+    comment = c(ORCID = "0000-0002-7852-079X"))
 Description: A Shiny application and engine layer for partial least squares
     structural equation modelling (PLS-SEM), CB-SEM, GSCA, NCA and related
     methods. Each analysis is a tested R function that wraps maintained
