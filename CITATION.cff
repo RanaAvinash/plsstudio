@@ -1,12 +1,12 @@
 # How to cite this software. GitHub shows a "Cite this repository" button from
 # this file, and Zenodo reads it when it archives a release.
-# Before the first release, replace every TODO below (see paper/PUBLISHING.md).
+
 cff-version: 1.2.0
 message: "If you use this software in your research, please cite it as below."
 type: software
-title: "Latentia: Interactive PLS-SEM and Related Path Modelling in Shiny"
+title: "PLS Studio: Interactive PLS-SEM and Related Path Modelling in Shiny"
 abstract: >-
-  Latentia is an R package and Shiny application for partial least squares
+  PLS Studio is an R package and Shiny application for partial least squares
   structural equation modelling (PLS-SEM) and related methods: bootstrapping,
   mediation and moderation, higher-order constructs, PLSpredict and CVPAT,
   IPMA, multigroup analysis and MICOM, FIMIX-PLS and PLS-POS, confirmatory
@@ -15,13 +15,13 @@ abstract: >-
   function, and published reference values are reproduced by three engines.
 authors:
   - given-names: Avinash
-    family-names: "TODO surname"
-    affiliation: "TODO university or organisation"
-    orcid: "https://orcid.org/0000-0000-0000-0000"
+    family-names: Rana
+    affiliation: "Faculty of Management Studies, CMS Business School, JAIN (Deemed-to-be University)"
+    orcid: "https://orcid.org/0000-0002-7852-079X"
 version: 0.1.0
 date-released: "2026-12-18"
 license: GPL-3.0-only
-repository-code: "https://github.com/RanaAvinash/latentia"
+repository-code: "https://github.com/RanaAvinash/plsstudio"
 keywords:
   - partial least squares
   - PLS-SEM
@@ -38,7 +38,7 @@ keywords:
 # that people cite the paper:
 # preferred-citation:
 #   type: article
-#   title: "latentia: ..."
+#   title: "plsstudio: ..."
 #   authors: [...]
 #   journal: "Journal of Open Source Software"
 #   doi: "10.21105/joss.TODO"

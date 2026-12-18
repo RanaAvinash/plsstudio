@@ -3,7 +3,7 @@ simple_spec <- function() { m <- models$simple; pl_spec(m$constructs, m$paths) }
 test_that("PCA matches eigen() and psych", {
   s <- simple_spec()
   x <- pl_pca(corp, spec = s, settings = set99, rotation = "varimax", nsim = 50)
-  X <- latentia:::pca_data(corp, x$variables, set99)
+  X <- plsstudio:::pca_data(corp, x$variables, set99)
   R <- cor(X); e <- eigen(R, symmetric = TRUE)
   expect_equal(x$eigenvalues$eigenvalue, e$values, tolerance = 1e-10)
   expect_equal(sum(x$eigenvalues$percent), 100)

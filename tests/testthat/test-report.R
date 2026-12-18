@@ -7,7 +7,7 @@ test_that("report tables and exports are produced", {
   expect_true(all(vapply(tb, is.data.frame, TRUE)))
   x <- tempfile(fileext = ".xlsx"); pl_export_excel(tb, x)
   expect_true(file.size(x) > 1000)
-  expect_setequal(openxlsx::getSheetNames(x), latentia:::sheet_name(names(tb)))
+  expect_setequal(openxlsx::getSheetNames(x), plsstudio:::sheet_name(names(tb)))
   h <- tempfile(fileext = ".html"); pl_export_html(tb, h, "test")
   html <- paste(readLines(h), collapse = "")
   expect_match(html, "Bootstrap: path coefficients")

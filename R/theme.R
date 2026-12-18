@@ -38,11 +38,11 @@ theme_diagram_groups <- function(name = "light") {
 
 #' Use a theme's colours in diagrams and plots drawn from R
 #'
-#' Sets the `latentia.theme` option; returns the previous value invisibly.
+#' Sets the `plsstudio.theme` option; returns the previous value invisibly.
 pl_set_theme <- function(name = c("light", "dark", "colorblind")) {
   name <- match.arg(name)
-  invisible(options(latentia.theme = name)$latentia.theme)
+  invisible(options(plsstudio.theme = name)$plsstudio.theme)
 }
 
-current_theme <- function() getOption("latentia.theme", "light")
+current_theme <- function() getOption("plsstudio.theme", "light")
 plot_colors <- function() theme_plot_colors(current_theme())

@@ -423,7 +423,7 @@ th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
 th{background:#f0fdfa}"
   writeLines(c("<!DOCTYPE html><html><head><meta charset='utf-8'>",
                paste0("<title>", esc(title), "</title><style>", css, "</style></head><body>"),
-               paste0("<h1>", esc(title), "</h1><p>Created ", format(Sys.time(), "%Y-%m-%d %H:%M"), " with latentia.</p>"),
+               paste0("<h1>", esc(title), "</h1><p>Created ", format(Sys.time(), "%Y-%m-%d %H:%M"), " with plsstudio.</p>"),
                body, "</body></html>"), file)
   invisible(file)
 }

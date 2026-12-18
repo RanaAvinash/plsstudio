@@ -1,8 +1,8 @@
-Latentia is free software, released under the GNU General Public License, version 3 (GPL-3).
+PLS Studio is free software, released under the GNU General Public License, version 3 (GPL-3).
 It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even
 the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
 https://www.gnu.org/licenses/gpl-3.0.html for the full licence text.
 
 This installer also contains R (https://www.r-project.org, GPL-2 | GPL-3) and the R packages
-Latentia uses, each under its own licence. Their licence files are installed with them in the
+PLS Studio uses, each under its own licence. Their licence files are installed with them in the
 R\library folder and in R\doc.

@@ -62,7 +62,7 @@ pl_validate_reference <- function(engines = pl_engines(), tol = 0.0005 + 1e-9) {
   e <- new.env(); utils::data("corp_rep_data", package = "seminr", envir = e)
   data <- e$corp_rep_data
   ref <- utils::read.csv(system.file("validation", "reference", "hair2021_corp_rep.csv",
-                                     package = "latentia"), stringsAsFactors = FALSE)
+                                     package = "plsstudio"), stringsAsFactors = FALSE)
   ref$from[is.na(ref$from)] <- ""
   models <- pl_reference_models()
   set <- pl_settings(missing_value = -99)

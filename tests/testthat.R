@@ -1,3 +1,3 @@
 library(testthat)
-library(latentia)
-test_check("latentia")
+library(plsstudio)
+test_check("plsstudio")

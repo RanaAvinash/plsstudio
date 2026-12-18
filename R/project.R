@@ -3,7 +3,7 @@
 #' A project holds one data set, its missing-value code and any number of
 #' models (each a [pl_spec()], with its drawing). `active` names the model
 #' that opens first. A project file (`.plproj`) is a zip archive of plain
-#' files, so it can be read without latentia: `project.json` (name, data
+#' files, so it can be read without plsstudio: `project.json` (name, data
 #' name, missing value, settings, active model) and `data.csv`, plus one
 #' `models/<name>.json` per model in the same format as a saved model.
 pl_project <- function(name = "project", data = NULL, data_name = name, missing_value = NA,
@@ -26,7 +26,7 @@ pl_save_project <- function(project, file) {
   if (!requireNamespace("zip", quietly = TRUE)) stop("Saving projects needs the zip package.")
   dir <- tempfile("plproj"); dir.create(file.path(dir, "models"), recursive = TRUE)
   on.exit(unlink(dir, recursive = TRUE))
-  meta <- list(format = "latentia-project", version = 1L, name = project$name, data_name = project$data_name,
+  meta <- list(format = "plsstudio-project", version = 1L, name = project$name, data_name = project$data_name,
                missing_value = if (is.na(project$missing_value)) NULL else project$missing_value,
                active = project$active, models = names(project$models), settings = project$settings)
   writeLines(jsonlite::toJSON(meta, auto_unbox = TRUE, pretty = TRUE, null = "null"), file.path(dir, "project.json"))
@@ -50,9 +50,9 @@ pl_save_project <- function(project, file) {
 pl_read_project <- function(file) {
   dir <- tempfile("plproj"); dir.create(dir); on.exit(unlink(dir, recursive = TRUE))
   ok <- tryCatch({ utils::unzip(file, exdir = dir); TRUE }, warning = function(w) FALSE, error = function(e) FALSE)
-  if (!ok || !file.exists(file.path(dir, "project.json"))) stop("This is not a latentia project file.")
+  if (!ok || !file.exists(file.path(dir, "project.json"))) stop("This is not a PLS Studio project file.")
   meta <- jsonlite::fromJSON(file.path(dir, "project.json"), simplifyVector = TRUE)
-  if (!meta$format %in% c("latentia-project", "pathlab-project")) stop("This is not a latentia project file.")
+  if (!meta$format %in% c("plsstudio-project", "latentia-project", "pathlab-project")) stop("This is not a PLS Studio project file.")
   data <- if (file.exists(file.path(dir, "data.csv")))
     utils::read.csv(file.path(dir, "data.csv"), check.names = FALSE, stringsAsFactors = FALSE)
   mf <- sort(list.files(file.path(dir, "models"), pattern = "\\.json$", full.names = TRUE))

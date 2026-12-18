@@ -1,6 +1,6 @@
 name: Windows installer
 
-# Builds Latentia-<version>-setup.exe: R for Windows, Latentia and every package it uses,
+# Builds PLSStudio-<version>-setup.exe: R for Windows, PLS Studio and every package it uses,
 # with Start menu and desktop shortcuts. No R installation is needed on the user's PC.
 on:
   workflow_dispatch:
@@ -35,7 +35,7 @@ jobs:
           Start-Process -Wait -FilePath .\r-setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/NOICONS","/DIR=`"$dest`""
           & "$dest\bin\Rscript.exe" -e "cat(R.version.string, '\n')"
 
-      - name: Install Latentia and its packages into the bundled R
+      - name: Install PLS Studio and its packages into the bundled R
         shell: pwsh
         env:
           R_LIBS: ""
@@ -44,7 +44,7 @@ jobs:
         run: |
           & "stage\R\bin\Rscript.exe" installer\install-packages.R .
           if ($LASTEXITCODE -ne 0) { throw "Package installation failed" }
-          Copy-Item installer\Latentia.cmd stage\Latentia.cmd
+          Copy-Item installer\PLSStudio.cmd stage\PLSStudio.cmd
 
       - name: Version
         id: ver
@@ -58,7 +58,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DStage=$PWD\stage" "/DOutDir=$PWD\dist" installer\latentia.iss
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DStage=$PWD\stage" "/DOutDir=$PWD\dist" installer\plsstudio.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
           Get-ChildItem dist | Format-Table Name, Length
 
@@ -69,16 +69,16 @@ jobs:
           R_LIBS_SITE: ""
         run: |
           $setup = Get-ChildItem dist\*.exe | Select-Object -First 1
-          $dir = Join-Path $env:RUNNER_TEMP "Latentia test install"
+          $dir = Join-Path $env:RUNNER_TEMP "PLS Studio test install"
           Start-Process -Wait -FilePath $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=`"$dir`""
-          if (-not (Test-Path "$dir\Latentia.cmd")) { throw "Installer did not install Latentia.cmd" }
+          if (-not (Test-Path "$dir\PLSStudio.cmd")) { throw "Installer did not install PLSStudio.cmd" }
           $env:R_LIBS_USER = "$dir\user-library"
           & "$dir\R\bin\Rscript.exe" --no-init-file installer\smoke-test.R
           if ($LASTEXITCODE -ne 0) { throw "Smoke test failed" }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Latentia-${{ steps.ver.outputs.version }}-windows-installer
+          name: PLSStudio-${{ steps.ver.outputs.version }}-windows-installer
           path: dist/*.exe
           retention-days: 30
 

@@ -10,7 +10,7 @@
 
 boot_fast_ok <- function(spec, settings, engine) {
   ind <- unlist(lapply(spec$constructs, `[[`, "indicators"))
-  isTRUE(getOption("latentia.boot_fast", TRUE)) &&
+  isTRUE(getOption("plsstudio.boot_fast", TRUE)) &&
     engine == "native" && !isTRUE(settings$consistent) &&
     !length(spec$interactions) && !length(spec$hocs) && !anyDuplicated(ind)
 }

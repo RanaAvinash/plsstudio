@@ -1,7 +1,7 @@
-# Checks an installed copy of Latentia: published reference values, a background
+# Checks an installed copy of PLS Studio: published reference values, a background
 # job (a separate R process, as the app uses) and the app object.
 stopifnot(length(.libPaths()) >= 1)
-library(latentia)
+library(plsstudio)
 cat("R", as.character(getRversion()), "\nLibrary paths:", .libPaths(), sep = "\n")
 v <- pl_validate_reference()
 cat(sum(v$match), "of", nrow(v), "published values reproduced\n")
