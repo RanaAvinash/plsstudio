@@ -188,11 +188,11 @@ cbsem_as_result <- function(cb, spec, settings) {
 #' `pl_job_cancel()`. The app stays responsive while the job runs, and
 #' several jobs can run at once.
 pl_job_start <- function(job, label = NULL) {
-  pfile <- tempfile("pathlab_progress_", fileext = ".txt")
+  pfile <- tempfile("latentia_progress_", fileext = ".txt")
   writeLines(c("0", "Starting"), pfile)
   proc <- callr::r_bg(function(job, pfile, loader, setup) {
     loader(setup)
-    pathlab::pl_run_job(job, progress = function(f, msg) {
+    latentia::pl_run_job(job, progress = function(f, msg) {
       old <- tryCatch(readLines(pfile, warn = FALSE), error = function(e) c("0", ""))
       writeLines(c(format(f), if (is.null(msg)) old[2] else msg), paste0(pfile, ".tmp"))
       file.rename(paste0(pfile, ".tmp"), pfile)
@@ -291,13 +291,13 @@ job_elapsed <- function(h) {
 }
 
 # Background processes and parallel workers are fresh R sessions, so they
-# must find pathlab themselves: in the same libraries as this session, or,
-# when this session runs pathlab from its source folder (devtools::load_all),
+# must find latentia themselves: in the same libraries as this session, or,
+# when this session runs latentia from its source folder (devtools::load_all),
 # by loading that folder too.
-child_setup <- function() list(lib = .libPaths(), src = pathlab_source())
+child_setup <- function() list(lib = .libPaths(), src = latentia_source())
 
-pathlab_source <- function() {
-  p <- tryCatch(getNamespaceInfo("pathlab", "path"), error = function(e) NULL)
+latentia_source <- function() {
+  p <- tryCatch(getNamespaceInfo("latentia", "path"), error = function(e) NULL)
   if (!is.null(p) && file.exists(file.path(p, "DESCRIPTION")) && dir.exists(file.path(p, "R")) &&
       !dir.exists(file.path(p, "Meta"))) normalizePath(p) else NULL
 }
@@ -307,20 +307,20 @@ child_loader <- function(setup) {
   if (!is.null(setup$src) && requireNamespace("pkgload", quietly = TRUE)) {
     suppressMessages(pkgload::load_all(setup$src, quiet = TRUE, export_all = FALSE,
                                        helpers = FALSE, attach_testthat = FALSE))
-  } else if (!suppressMessages(requireNamespace("pathlab", quietly = TRUE))) {
-    stop("The background R process cannot find the pathlab package (libraries searched: ",
+  } else if (!suppressMessages(requireNamespace("latentia", quietly = TRUE))) {
+    stop("The background R process cannot find the latentia package (libraries searched: ",
          paste(.libPaths(), collapse = "; "), "). Install it with ",
-         "remotes::install_local(\"pathlabpls\", dependencies = TRUE), restart R and start the app ",
-         "with pathlab::run_app().", call. = FALSE)
+         "remotes::install_local(\"latentia\", dependencies = TRUE), restart R and start the app ",
+         "with latentia::run_app().", call. = FALSE)
   }
   invisible(TRUE)
 }
 
 # The loader without the package namespace attached, so it can be sent to a
-# process that does not have pathlab yet
+# process that does not have latentia yet
 child_loader_fn <- function() { f <- child_loader; environment(f) <- globalenv(); f }
 
-# PSOCK workers with pathlab loaded
+# PSOCK workers with latentia loaded
 start_workers <- function(cores) {
   cl <- parallel::makePSOCKcluster(cores)
   ok <- tryCatch({ parallel::clusterCall(cl, child_loader_fn(), child_setup()); TRUE },

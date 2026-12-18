@@ -11,7 +11,7 @@
 #' the fastest; all engines give identical point estimates. For models
 #' without interaction terms or higher-order constructs the native engine
 #' works on each resample's correlation matrix (about 15 times faster, same
-#' results); set `options(pathlab.boot_fast = FALSE)` to turn this off.
+#' results); set `options(latentia.boot_fast = FALSE)` to turn this off.
 
 pl_bootstrap <- function(spec, data, settings = pl_settings(), nboot = 5000L,
                          ci = c("percentile", "bca"), alpha = 0.05, seed = 123L,

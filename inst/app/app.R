@@ -1,1 +1,1 @@
-pathlab::run_app()
+latentia::run_app()

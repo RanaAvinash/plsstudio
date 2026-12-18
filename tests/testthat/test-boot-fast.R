@@ -5,15 +5,15 @@ same_tables <- function(a, b) {
   expect_equal(as.matrix(a$table[ok, num]), as.matrix(b$table[ok, num]), tolerance = 1e-10)
   expect_equal(a$draws, b$draws, tolerance = 1e-10)
 }
-slow <- function(...) { op <- options(pathlab.boot_fast = FALSE); on.exit(options(op)); pl_bootstrap(...) }
+slow <- function(...) { op <- options(latentia.boot_fast = FALSE); on.exit(options(op)); pl_bootstrap(...) }
 
 test_that("fast resample estimator equals the native engine for every weighting scheme", {
-  est_new <- pathlab:::boot_fast_estimator
+  est_new <- latentia:::boot_fast_estimator
   for (sch in c("path", "factorial", "centroid")) {
     s <- pl_settings(weighting_scheme = sch, missing_value = -99)
-    X <- pathlab:::prepare_data(models$extended, corp, s); s$missing_value <- NA
-    orig <- pathlab:::flatten_estimates(pl_estimate(models$extended, X, s, "native"))
-    old <- pathlab:::boot_estimator(models$extended, s, "native", length(orig))
+    X <- latentia:::prepare_data(models$extended, corp, s); s$missing_value <- NA
+    orig <- latentia:::flatten_estimates(pl_estimate(models$extended, X, s, "native"))
+    old <- latentia:::boot_estimator(models$extended, s, "native", length(orig))
     new <- est_new(models$extended, s, orig)
     Xm <- as.matrix(X)
     expect_equal(new(Xm), unname(orig), tolerance = 1e-12, ignore_attr = TRUE)

@@ -1,6 +1,6 @@
 # Validation report
 
-Generated 2026-12-09 with pathlab 0.1.0. Data: corporate reputation (seminr `corp_rep_data`, n = 344, -99 = missing, mean replacement). Settings: path weighting, max 3000 iterations, stop criterion 1e-7.
+Generated 2026-12-09 with latentia 0.1.0. Data: corporate reputation (seminr `corp_rep_data`, n = 344, -99 = missing, mean replacement). Settings: path weighting, max 3000 iterations, stop criterion 1e-7.
 
 **49 of 49 published values reproduced to 3 decimals by all engines.**
 

@@ -27,7 +27,7 @@ test_that("project checks and bad files", {
   expect_error(pl_project("x", models = list(models$simple, models$simple)), "unique")
   expect_error(pl_project("x", models = list(models$simple), active = "nope"), "active")
   bad <- tempfile(fileext = ".plproj"); writeLines("hello", bad)
-  expect_error(pl_read_project(bad), "not a pathlab project")
+  expect_error(pl_read_project(bad), "not a latentia project")
   empty <- pl_project("empty")
   f <- tempfile(fileext = ".plproj"); pl_save_project(empty, f)
   e2 <- pl_read_project(f); expect_null(e2$data); expect_length(e2$models, 0); expect_true(is.na(e2$missing_value))

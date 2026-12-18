@@ -1,0 +1,32 @@
+{
+  "title": "Latentia: Interactive PLS-SEM and Related Path Modelling in Shiny",
+  "upload_type": "software",
+  "description": "<p>Latentia is an R package and Shiny application for partial least squares structural equation modelling (PLS-SEM) and related methods: bootstrapping, mediation and moderation, higher-order constructs, PLSpredict and CVPAT, IPMA, multigroup analysis and MICOM, FIMIX-PLS and PLS-POS, confirmatory tetrad analysis, Gaussian copulas, necessary condition analysis, CB-SEM and CFA, GSCA, regression and Hayes' PROCESS models.</p><p>Each analysis is a tested R function. Published reference values (Hair et al., 2021) are reproduced by three estimation engines (native, SEMinR and cSEM).</p>",
+  "creators": [
+    {
+      "name": "TODO surname, Avinash",
+      "affiliation": "TODO university or organisation",
+      "orcid": "0000-0000-0000-0000"
+    }
+  ],
+  "access_right": "open",
+  "license": "GPL-3.0-only",
+  "language": "eng",
+  "keywords": [
+    "partial least squares",
+    "PLS-SEM",
+    "structural equation modelling",
+    "CB-SEM",
+    "mediation",
+    "moderation",
+    "R",
+    "Shiny"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/RanaAvinash/latentia",
+      "relation": "isSupplementTo",
+      "resource_type": "software"
+    }
+  ]
+}

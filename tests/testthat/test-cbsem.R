@@ -95,7 +95,7 @@ test_that("CB-SEM runs on its own, without PLS-SEM", {
                     "Diagnostics: multivariate normality (Mardia)") %in% names(tb)))
   g <- diagram_graph(out$result$spec, out$result)
   expect_true(any(g$edges$label == sprintf("%.3f", out$cbsem$paths$std[1])))
-  expect_match(pathlab:::job_summary(list(method = "cbsem", cbsem = list(cfa = TRUE, estimator = "MLR"))), "CFA only")
+  expect_match(latentia:::job_summary(list(method = "cbsem", cbsem = list(cfa = TRUE, estimator = "MLR"))), "CFA only")
   # a failed CB-SEM fails the run (it is the only analysis)
   expect_error(pl_run_job(list(spec = models$extended, data = corp, settings = set99, method = "cbsem", cbsem = list())), "formative")
   shiny::testServer(app_server, {
@@ -184,14 +184,14 @@ test_that("CB-SEM multigroup analysis tests measurement invariance and path diff
   expect_null(cb$mga_error)
   expect_equal(mg$levels, c("1", "2"))
   cw <- set99; cw$missing <- "casewise"
-  n_cw <- vapply(c(1, 2), function(l) nrow(pathlab:::prepare_data(models$simple, corp[corp$servicetype == l, ], cw)), 1L)
+  n_cw <- vapply(c(1, 2), function(l) nrow(latentia:::prepare_data(models$simple, corp[corp$servicetype == l, ], cw)), 1L)
   expect_equal(unname(mg$n), n_cw)  # casewise deletion within each group
   inv <- mg$invariance
   expect_equal(inv$model, c("Configural", "Metric", "Scalar", "Strict"))
   # configural chi-square = sum of the separate group fits (ML)
-  syn <- pathlab:::cbsem_syntax(models$simple, FALSE, NULL)
+  syn <- latentia:::cbsem_syntax(models$simple, FALSE, NULL)
   sep <- vapply(c(1, 2), function(l) {
-    d <- pathlab:::prepare_data(models$simple, corp[corp$servicetype == l, ], cw)
+    d <- latentia:::prepare_data(models$simple, corp[corp$servicetype == l, ], cw)
     unname(lavaan::fitMeasures(lavaan::sem(syn, d, meanstructure = TRUE), "chisq"))
   }, 0)
   expect_equal(inv$chisq[1], sum(sep), tolerance = 1e-5)

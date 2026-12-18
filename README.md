@@ -1,6 +1,10 @@
-# pathlab (working name)
+# Latentia
 
-An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's analyses and options with its own interface. Steps 1 (foundations and validation) and 2 (core app) of 4 are done; step 3 (advanced modules) is next.
+Latentia is an open-source R package and Shiny app for PLS-SEM and related methods (CB-SEM, GSCA, NCA, PROCESS and more), built to match SmartPLS 4's analyses and options with its own interface. Every analysis is also a tested R function, checked against published values and established R packages. The R package is called `latentia`.
+
+## Citing Latentia
+
+If you use Latentia in your research, please cite it. The app's **Cite** button and `citation("latentia")` in R give the reference and BibTeX, and GitHub's **Cite this repository** button reads [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI; please cite the version you used. A software paper is in preparation in [paper/](paper/). Earlier development versions were called "pathlab"; project files saved by them still open.
 
 ## What works now
 
@@ -11,9 +15,9 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 - **Mediation**: specific indirect effects (every path through one or more mediators) and total indirect effects, bootstrapped.
 - **Moderation** (`pl_interaction`): interaction terms built with the two-stage approach (default, as in SmartPLS 4), product indicators (standardized, mean-centered or unstandardized products) or orthogonalizing; simple slopes and a simple slope plot. Coefficients are reported on the scale of the product term, as in SEMinR and Hair et al. (2021). Product-indicator and orthogonal results match SEMinR in all three engines.
 - **Higher-order constructs** (`pl_hoc`): reflective or formative, estimated with the disjoint two-stage, embedded two-stage or repeated indicators approach. Lower-order measurement results are reported from stage 1.
-- **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers. For models without interaction terms or higher-order constructs, each resample is estimated from its indicator correlation matrix: 5,000 resamples of the extended corporate reputation model take about 12 s on one core (4.5 s on four), down from about 3 minutes, with the same results to 1e-13. `options(pathlab.boot_fast = FALSE)` turns this off.
+- **Bootstrapping** (`pl_bootstrap`): fixed seed, percentile or BCa intervals, t and p values for paths, total effects, weights, loadings, R2 and HTMT, parallel workers. For models without interaction terms or higher-order constructs, each resample is estimated from its indicator correlation matrix: 5,000 resamples of the extended corporate reputation model take about 12 s on one core (4.5 s on four), down from about 3 minutes, with the same results to 1e-13. `options(latentia.boot_fast = FALSE)` turns this off.
 - **Model fit and diagnostics** (`model_fit` in every PLS result, `pl_fit_bootstrap`, `pl_diagnostics`): SRMR, d_ULS, d_G, chi-square and NFI for the saturated and the estimated model, and rms_theta, with mode A blocks as common factors and mode B blocks as composites (SmartPLS's mixed fit). These equal cSEM's `assess()` (d_G in natural logarithms; cSEM uses base 10). A Bollen-Stine bootstrap gives HI95 and HI99 for SRMR, d_ULS and d_G, close to cSEM's `testOMF`. Data diagnostics: skewness, excess kurtosis and Shapiro-Wilk per indicator, Mardia's multivariate skewness and kurtosis (as `psych::mardia`) and Mahalanobis outliers. CB-SEM adds admissibility checks (convergence, Heywood cases, standardised loadings above 1, positive definite matrices) and the largest standardised residual correlations from lavaan.
-- **PLSpredict and CVPAT** (`pl_predict`): repeated k-fold cross-validation (default 10 folds x 10 repetitions) with the earliest or direct antecedents approach. Reports Q2predict, RMSE, MAE and MAPE for PLS-SEM and the linear model benchmark per indicator, Q2predict, RMSE and MAE per construct, and CVPAT (Liengaard et al. 2021) against the indicator average and linear model benchmarks. Predictions and losses match SEMinR's `predict_pls` and seminrExtras' `assess_cvpat` exactly on the same folds. Models with interaction terms (two-stage, product indicator or orthogonal) are supported: for each fold the interaction scores of the holdout cases are built from the training cases only (stage-1 weights, means and SDs, or the training orthogonalising regressions), and the interaction path is applied to the standardised interaction score. With that scaling switched to SEMinR's (`options(pathlab.predict_seminr_scaling = TRUE)`, for checking only), product-indicator and orthogonal results equal SEMinR's on the same folds. Two differences from SEMinR are deliberate: SEMinR multiplies the raw-product interaction coefficient by the standardised score, which shrinks the interaction effect, and for two-stage terms it uses the interaction column computed from the full sample for holdout cases.
+- **PLSpredict and CVPAT** (`pl_predict`): repeated k-fold cross-validation (default 10 folds x 10 repetitions) with the earliest or direct antecedents approach. Reports Q2predict, RMSE, MAE and MAPE for PLS-SEM and the linear model benchmark per indicator, Q2predict, RMSE and MAE per construct, and CVPAT (Liengaard et al. 2021) against the indicator average and linear model benchmarks. Predictions and losses match SEMinR's `predict_pls` and seminrExtras' `assess_cvpat` exactly on the same folds. Models with interaction terms (two-stage, product indicator or orthogonal) are supported: for each fold the interaction scores of the holdout cases are built from the training cases only (stage-1 weights, means and SDs, or the training orthogonalising regressions), and the interaction path is applied to the standardised interaction score. With that scaling switched to SEMinR's (`options(latentia.predict_seminr_scaling = TRUE)`, for checking only), product-indicator and orthogonal results equal SEMinR's on the same folds. Two differences from SEMinR are deliberate: SEMinR multiplies the raw-product interaction coefficient by the standardised score, which shrinks the interaction effect, and for two-stage terms it uses the interaction column computed from the full sample for holdout cases.
 - **IPMA** (`pl_ipma`, `pl_plot_ipma`): importance-performance map for a target construct, at construct and indicator level. Indicators are rescaled to 0-100 (observed or given scale ranges), construct scores use rescaled outer weights, and importance is the unstandardised total effect. Direct-only or all predecessors.
 - **Multigroup analysis** (`pl_mga`, `pl_micom`): estimates the model in each group of a grouping variable and compares every pair of groups on paths, total and indirect effects, outer weights and loadings, and R2, with PLS-MGA (Henseler), the parametric test, the Welch-Satterthwaite test and the permutation test. MICOM steps 2 and 3 run on the same permutations. Group estimates match SEMinR's `estimate_pls_mga` exactly, and MICOM step 3 matches cSEM's `testMICOM`.
 - **Latent class segmentation** (`pl_fimix`, `pl_pos`): FIMIX-PLS for a range of segment numbers with lnL, AIC, AIC3, AIC4, BIC, CAIC, HQ, MDL5, EN, NFI and NEC, segment sizes, coefficients and R2; PLS-POS with segment-specific model estimates and segment membership. Both reproduce seminrExtras' `assess_fimix` and `assess_pos` exactly from the same seed.
@@ -41,7 +45,7 @@ An R Shiny app for PLS-SEM and related methods, built to match SmartPLS 4's anal
 ## The app
 
 ```r
-pathlab::run_app()
+latentia::run_app()
 ```
 
 Four tabs: **Data** (projects: save, open and sample projects; CSV, Excel, SPSS or Stata import, missing-value code, indicator statistics), **Model** (a drag-and-drop canvas editor plus a form-based builder, a moderation panel, a higher-order panel, save and open models as JSON, example models), **Calculate** (algorithm and bootstrap settings, background runs with progress, cancel and a list of past runs) and **Results** (20 report sections, path diagram with estimates, Excel and HTML export).
@@ -81,7 +85,7 @@ Four tabs: **Data** (projects: save, open and sample projects; CSV, Excel, SPSS 
 ## Quick start in R
 
 ```r
-library(pathlab)
+library(latentia)
 data("corp_rep_data", package = "seminr")
 m <- pl_reference_models()$extended
 fit <- pl_estimate(m, corp_rep_data, pl_settings(missing_value = -99))
@@ -90,7 +94,7 @@ fit$reliability
 pl_compare(m, corp_rep_data, pl_settings(missing_value = -99))$max_abs_diff
 ```
 
-Run the tests with `Rscript tests/testthat.R` from the `tests` folder after installing the package (`R CMD INSTALL pathlab`).
+Run the tests with `Rscript tests/testthat.R` from the `tests` folder after installing the package (`R CMD INSTALL latentia`).
 
 ## Layout
 
@@ -124,9 +128,9 @@ Run the tests with `Rscript tests/testthat.R` from the `tests` folder after inst
 
 ## Windows installer
 
-`PathLab-<version>-setup.exe` installs PathLab on Windows with its own copy of R and every package it uses, so nothing else needs to be installed. It installs for the current user without administrator rights (an administrator can choose to install for everyone), adds Start menu and desktop shortcuts, and has an uninstaller. The shortcut opens a small console window and the app in the default web browser; closing the console window stops the app. Other R installations on the PC are not touched or used.
+`Latentia-<version>-setup.exe` installs Latentia on Windows with its own copy of R and every package it uses, so nothing else needs to be installed. It installs for the current user without administrator rights (an administrator can choose to install for everyone), adds Start menu and desktop shortcuts, and has an uninstaller. The shortcut opens a small console window and the app in the default web browser; closing the console window stops the app. Other R installations on the PC are not touched or used.
 
-The installer is built on GitHub Actions by `.github/workflows/windows-installer.yml` (files in `installer/`): it downloads the current R for Windows, installs PathLab and its packages into it, packs it with Inno Setup, installs the result silently and runs `installer/smoke-test.R` (the published reference values, a background bootstrap job and a CB-SEM run). To build one, open the repository's **Actions** tab, choose **Windows installer**, then **Run workflow**; the `.exe` is under **Artifacts** on the finished run. Pushing a tag such as `v0.1.0` also attaches the installer to that GitHub release.
+The installer is built on GitHub Actions by `.github/workflows/windows-installer.yml` (files in `installer/`): it downloads the current R for Windows, installs Latentia and its packages into it, packs it with Inno Setup, installs the result silently and runs `installer/smoke-test.R` (the published reference values, a background bootstrap job and a CB-SEM run). To build one, open the repository's **Actions** tab, choose **Windows installer**, then **Run workflow**; the `.exe` is under **Artifacts** on the finished run. Pushing a tag such as `v0.1.0` also attaches the installer to that GitHub release.
 
 ## PROCESS tab (Hayes models by number)
 

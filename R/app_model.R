@@ -95,7 +95,7 @@ mod_model_ui <- function(id) {
                  background: #f8fafc; font-size: 0.85rem; cursor: grab; user-select: none; }
       .pl-chip.selected { background: #ccfbf1; border-color: #0f766e; }
     ")),
-    shiny::includeScript(system.file("app", "editor.js", package = "pathlab")),
+    shiny::includeScript(system.file("app", "editor.js", package = "latentia")),
     shiny::tags$script(shiny::HTML(sprintf(
       "document.addEventListener('keydown', function (e) { plEditor.key(e, '%s', '%s'); });", ns("diagram"), ns("del"))))
   )

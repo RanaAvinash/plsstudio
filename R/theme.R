@@ -38,11 +38,11 @@ theme_diagram_groups <- function(name = "light") {
 
 #' Use a theme's colours in diagrams and plots drawn from R
 #'
-#' Sets the `pathlab.theme` option; returns the previous value invisibly.
+#' Sets the `latentia.theme` option; returns the previous value invisibly.
 pl_set_theme <- function(name = c("light", "dark", "colorblind")) {
   name <- match.arg(name)
-  invisible(options(pathlab.theme = name)$pathlab.theme)
+  invisible(options(latentia.theme = name)$latentia.theme)
 }
 
-current_theme <- function() getOption("pathlab.theme", "light")
+current_theme <- function() getOption("latentia.theme", "light")
 plot_colors <- function() theme_plot_colors(current_theme())

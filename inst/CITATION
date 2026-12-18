@@ -1,0 +1,19 @@
+citHeader("To cite Latentia in publications, please use:")
+
+# Replace the TODO values before the first release (see paper/PUBLISHING.md).
+# After Zenodo mints the DOI, set doi to the concept DOI, for example
+# "10.5281/zenodo.1234567". When a paper about latentia is published, add a
+# bibentry("Article", ...) for it above this one.
+bibentry(
+  bibtype = "Manual",
+  title = "Latentia: Interactive PLS-SEM and Related Path Modelling in Shiny",
+  author = person("Avinash", "TODO surname"),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/RanaAvinash/latentia",
+  textVersion = paste0(
+    "TODO surname, Avinash (2026). Latentia: Interactive PLS-SEM and Related ",
+    "Path Modelling in Shiny. R package version ", meta$Version, ". ",
+    "https://github.com/RanaAvinash/latentia"
+  )
+)

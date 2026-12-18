@@ -1,4 +1,4 @@
-Package: pathlab
+Package: latentia
 Title: Interactive PLS-SEM and Related Path Modelling in Shiny
 Version: 0.1.0
 Authors@R: person("Avinash", role = c("aut", "cre"), email = "maintainer@example.org")
